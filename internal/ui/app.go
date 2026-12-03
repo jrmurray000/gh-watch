@@ -802,8 +802,9 @@ func (m Model) View() tea.View {
 		}
 	}
 
-	// Divider
+	// Divider + pinned column headers
 	pushLine(styleDivider.Render(strings.Repeat("─", w)))
+	pushLine(m.renderColumnHeader(w))
 
 	// Compute remaining height for the scrollable body (reserve 2 lines for bottom divider + footer)
 	headerRows := len(outLines)
@@ -960,6 +961,42 @@ func (m Model) renderRepoSelector(w int) (string, []hitRegion) {
 	return line, []hitRegion{reg}
 }
 
+func (m Model) renderColumnHeader(w int) string {
+	const (
+		revColW = 3
+		ciColW  = 3
+		ageColW = 5
+		durColW = 6
+	)
+	switch m.activeTab {
+	case TabPRs:
+		showAge := w >= 52
+		rightW := revColW + ciColW
+		if showAge {
+			rightW += ageColW
+		}
+		titleW := max(6, w-1-rightW)
+		line := " " + styleColHeader.Render(padRight("Title", titleW)) +
+			padCenterStyled(styleColHeader.Render(iconHeaderReview), revColW) +
+			padCenterStyled(styleColHeader.Render(iconHeaderChecks), ciColW)
+		if showAge {
+			line += padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", ageColW)
+		}
+		return line
+	case TabIssues:
+		titleW := max(6, w-1-ageColW)
+		return " " + styleColHeader.Render(padRight("Title", titleW)) +
+			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", ageColW)
+	case TabActions:
+		titleW := max(6, w-1-ciColW-durColW)
+		return " " + styleColHeader.Render(padRight("Workflow", titleW)) +
+			padCenterStyled(styleColHeader.Render(iconHeaderChecks), ciColW) +
+			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", durColW)
+	default:
+		return ""
+	}
+}
+
 func (m Model) renderBody(w int) []renderedLine {
 	switch m.activeTab {
 	case TabPRs:
@@ -982,6 +1019,18 @@ func (m Model) renderPRList(w int) []renderedLine {
 		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
 	}
 
+	const (
+		revColW = 3
+		ciColW  = 3
+		ageColW = 5
+	)
+	showAge := w >= 52
+	rightW := revColW + ciColW
+	if showAge {
+		rightW += ageColW
+	}
+	titleColW := max(6, w-1-rightW)
+
 	crossRepo := len(gh.ExtractRepos(m.query)) != 1
 	var lines []renderedLine
 	for i, pr := range m.prs {
@@ -989,33 +1038,29 @@ func (m Model) renderPRList(w int) []renderedLine {
 		isSel := i == m.selectedIdx[TabPRs]
 		isExp := m.expanded[key]
 
-		leftGlyph := m.prCIGlyph(pr)
-		rightGlyph := m.prReviewGlyph(pr)
+		revGlyph := m.prReviewGlyph(pr)
+		ciGlyph := m.prCIGlyph(pr)
 
 		prefix := fmt.Sprintf("#%d ", pr.Number)
 		if crossRepo && w >= 60 && pr.Repo != "" {
 			prefix = shortRepo(pr.Repo) + "#" + fmt.Sprintf("%d ", pr.Number)
 		}
-		age := ""
-		if w >= 52 {
-			age = " " + formatAge(pr.UpdatedAt)
-		}
 
-		// Layout: " <ci> #<num> <title> <age> <rev> "
-		// Fixed cols: 1 + 1 + 1 + len(prefix) + len(age) + 2 + 1 = 6 + len(prefix) + len(age)
-		titleMax := w - 6 - runewidth.StringWidth(prefix) - runewidth.StringWidth(age)
-		if titleMax < 6 {
-			titleMax = 6
-		}
+		titleMax := max(4, titleColW-runewidth.StringWidth(prefix))
 		title := padRight(pr.Title, titleMax)
+		titleStyle := styleText
+		if pr.Draft {
+			titleStyle = styleMuted
+		}
 
-		rowText := fmt.Sprintf(" %s %s%s%s %s",
-			leftGlyph,
-			styleMuted.Render(prefix),
-			styleText.Render(title),
-			styleMuted.Render(age),
-			rightGlyph,
-		)
+		rowText := " " +
+			styleMuted.Render(prefix) +
+			titleStyle.Render(title) +
+			padCenterStyled(revGlyph, revColW) +
+			padCenterStyled(ciGlyph, ciColW)
+		if showAge {
+			rowText += padLeftStyled(styleMuted.Render(formatAge(pr.UpdatedAt))+" ", ageColW)
+		}
 		if isSel {
 			rowText = styleRowSelected.Width(w).Render(rowText)
 		}
@@ -1128,6 +1173,9 @@ func (m Model) renderIssueList(w int) []renderedLine {
 		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
 	}
 
+	const ageColW = 5
+	titleColW := max(6, w-1-ageColW)
+
 	crossRepo := len(gh.ExtractRepos(m.query)) != 1
 	var lines []renderedLine
 	for i, is := range m.issues {
@@ -1143,19 +1191,14 @@ func (m Model) renderIssueList(w int) []renderedLine {
 		if crossRepo && w >= 60 && is.Repo != "" {
 			prefix = shortRepo(is.Repo) + "#" + fmt.Sprintf("%d ", is.Number)
 		}
-		age := formatAge(is.UpdatedAt)
-		titleMax := w - 5 - runewidth.StringWidth(prefix) - runewidth.StringWidth(age)
-		if titleMax < 6 {
-			titleMax = 6
-		}
+		titleMax := max(4, titleColW-2-runewidth.StringWidth(prefix))
 		title := padRight(is.Title, titleMax)
 
-		rowText := fmt.Sprintf(" %s %s%s %s",
-			glyph,
-			styleMuted.Render(prefix),
-			styleText.Render(title),
-			styleMuted.Render(age),
-		)
+		rowText := " " +
+			glyph + " " +
+			styleMuted.Render(prefix) +
+			styleText.Render(title) +
+			padLeftStyled(styleMuted.Render(formatAge(is.UpdatedAt))+" ", ageColW)
 		if isSel {
 			rowText = styleRowSelected.Width(w).Render(rowText)
 		}
@@ -1224,6 +1267,12 @@ func (m Model) renderActionsList(w int) []renderedLine {
 		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
 	}
 
+	const (
+		ciColW  = 3
+		durColW = 6
+	)
+	titleColW := max(6, w-1-ciColW-durColW)
+
 	var lines []renderedLine
 	for i, run := range m.actions {
 		key := run.Key()
@@ -1240,17 +1289,12 @@ func (m Model) renderActionsList(w int) []renderedLine {
 		if run.HeadBranch != "" {
 			label = fmt.Sprintf("%s (%s)", run.Name, run.HeadBranch)
 		}
-		titleMax := w - 5 - runewidth.StringWidth(age)
-		if titleMax < 6 {
-			titleMax = 6
-		}
-		title := padRight(label, titleMax)
+		title := padRight(label, titleColW)
 
-		rowText := fmt.Sprintf(" %s %s %s",
-			glyph,
-			styleText.Render(title),
-			styleMuted.Render(age),
-		)
+		rowText := " " +
+			styleText.Render(title) +
+			padCenterStyled(glyph, ciColW) +
+			padLeftStyled(styleMuted.Render(age)+" ", durColW)
 		if isSel {
 			rowText = styleRowSelected.Width(w).Render(rowText)
 		}

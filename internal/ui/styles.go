@@ -40,7 +40,36 @@ var (
 	styleYellow = lipgloss.NewStyle().Foreground(colorYellow)
 	styleRed    = lipgloss.NewStyle().Foreground(colorRed)
 	styleAccent = lipgloss.NewStyle().Foreground(colorAccent)
+
+	styleColHeader = lipgloss.NewStyle().Foreground(colorMuted).Bold(true)
 )
+
+const (
+	// Column header icons matching dlvhdr/gh-dash.
+	iconHeaderReview  = "󰯢"
+	iconHeaderChecks  = ""
+	iconHeaderUpdated = "󱦻"
+)
+
+// padCenterStyled centers a (possibly ANSI-styled) glyph inside a fixed column width w.
+func padCenterStyled(s string, w int) string {
+	sw := lipgloss.Width(s)
+	if sw >= w {
+		return s
+	}
+	left := (w - sw) / 2
+	right := w - sw - left
+	return strings.Repeat(" ", left) + s + strings.Repeat(" ", right)
+}
+
+// padLeftStyled right-aligns a (possibly ANSI-styled) string inside a fixed column width w.
+func padLeftStyled(s string, w int) string {
+	sw := lipgloss.Width(s)
+	if sw >= w {
+		return s
+	}
+	return strings.Repeat(" ", w-sw) + s
+}
 
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 

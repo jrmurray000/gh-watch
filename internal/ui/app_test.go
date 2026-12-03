@@ -59,14 +59,20 @@ func TestNarrowRenderWidthAndMultiExpand(t *testing.T) {
 	if v.MouseMode != tea.MouseModeCellMotion {
 		t.Fatalf("expected MouseModeCellMotion, got %v", v.MouseMode)
 	}
-	for idx, line := range strings.Split(v.Content, "\n") {
+	lines := strings.Split(v.Content, "\n")
+	for idx, line := range lines {
 		if w := lipgloss.Width(line); w > m.width {
 			t.Errorf("line %d exceeds width %d (got %d): %q", idx, m.width, w, line)
 		}
 	}
 
-	// Click row 3 (first PR: header=0, filter=1, divider=2, PR#101=3)
-	cmd := v.OnMouse(tea.MouseClickMsg{X: 5, Y: 3, Button: tea.MouseLeft})
+	// Row 3 is the pinned column header with gh-dash Review and Checks icons.
+	if !strings.Contains(lines[3], "Title") || !strings.Contains(lines[3], iconHeaderReview) || !strings.Contains(lines[3], iconHeaderChecks) {
+		t.Fatalf("expected column header with Title, %s, and %s on row 3, got %q", iconHeaderReview, iconHeaderChecks, lines[3])
+	}
+
+	// Click row 4 (first PR: header=0, filter=1, divider=2, colHeader=3, PR#101=4)
+	cmd := v.OnMouse(tea.MouseClickMsg{X: 5, Y: 4, Button: tea.MouseLeft})
 	if cmd == nil {
 		t.Fatalf("expected click on PR #101 row to return a cmd")
 	}
