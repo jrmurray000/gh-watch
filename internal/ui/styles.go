@@ -18,7 +18,7 @@ var (
 	colorMuted   = lipgloss.Color("#787c99")
 	colorSubtle  = lipgloss.Color("#414868")
 	colorText    = lipgloss.Color("#c0caf5")
-	colorBgSel   = lipgloss.Color("#292e42")
+	colorBgSel   = lipgloss.Color("#364163")
 	colorBgBtn   = lipgloss.Color("#33467c")
 	colorBgTab   = lipgloss.Color("#3d59a1")
 	colorBgMenu  = lipgloss.Color("#1f2335")
@@ -32,6 +32,8 @@ var (
 	styleText        = lipgloss.NewStyle().Foreground(colorText)
 	styleBold        = lipgloss.NewStyle().Foreground(colorText).Bold(true)
 	styleRowSelected = lipgloss.NewStyle().Background(colorBgSel)
+	styleSelTitle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#ffffff")).Bold(true)
+	styleSelMarker   = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
 	styleOpenBtn     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#ffffff")).Background(colorBgBtn).Padding(0, 1)
 	styleChip        = lipgloss.NewStyle().Foreground(colorAccent).Background(colorBgSel).Padding(0, 1)
 	styleMenuRow     = lipgloss.NewStyle().Foreground(colorText).Background(colorBgMenu)
@@ -64,6 +66,25 @@ func padCenterStyled(s string, w int) string {
 	left := (w - sw) / 2
 	right := w - sw - left
 	return strings.Repeat(" ", left) + s + strings.Repeat(" ", right)
+}
+
+// highlightRow renders an unbroken selection background across the entire row width w
+// while preserving inner foreground colors, plus a leading accent indicator bar.
+func highlightRow(s string, w int) string {
+	const bgSelANSI = "\x1b[48;2;54;65;99m" // matches #364163
+	// Replace leading space with accent bar '▎' (same 1-col width).
+	if strings.HasPrefix(s, " ") {
+		s = styleSelMarker.Render("▎") + s[1:]
+	}
+	// Re-apply selection background after any inner ANSI reset so background stays solid.
+	s = strings.ReplaceAll(s, "\x1b[0m", "\x1b[0m"+bgSelANSI)
+	s = strings.ReplaceAll(s, "\x1b[m", "\x1b[m"+bgSelANSI)
+	sw := lipgloss.Width(s)
+	pad := ""
+	if sw < w {
+		pad = strings.Repeat(" ", w-sw)
+	}
+	return bgSelANSI + s + pad + "\x1b[0m"
 }
 
 // padLeftStyled right-aligns a (possibly ANSI-styled) string inside a fixed column width w.

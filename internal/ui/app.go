@@ -1145,6 +1145,9 @@ func (m Model) renderPRList(w int) []renderedLine {
 		if pr.Draft {
 			titleStyle = styleMuted
 		}
+		if isSel {
+			titleStyle = styleSelTitle
+		}
 
 		rowText := " " +
 			padCenterStyled(revGlyph, revColW) +
@@ -1156,7 +1159,7 @@ func (m Model) renderPRList(w int) []renderedLine {
 			rowText += padLeftStyled(styleMuted.Render(formatAge(pr.UpdatedAt))+" ", ageColW)
 		}
 		if isSel {
-			rowText = styleRowSelected.Width(w).Render(rowText)
+			rowText = highlightRow(rowText, w)
 		}
 
 		lines = append(lines, renderedLine{
@@ -1201,14 +1204,18 @@ func (m Model) renderIssueList(w int) []renderedLine {
 		titleMax := max(4, titleColW-runewidth.StringWidth(prefix))
 		title := padRight(is.Title, titleMax)
 
+		titleStyle := styleText
+		if isSel {
+			titleStyle = styleSelTitle
+		}
 		rowText := " " +
 			padCenterStyled(glyph, stateColW) +
 			" " +
 			styleMuted.Render(prefix) +
-			styleText.Render(title) +
+			titleStyle.Render(title) +
 			padLeftStyled(styleMuted.Render(formatAge(is.UpdatedAt))+" ", ageColW)
 		if isSel {
-			rowText = styleRowSelected.Width(w).Render(rowText)
+			rowText = highlightRow(rowText, w)
 		}
 
 		lines = append(lines, renderedLine{
@@ -1258,13 +1265,17 @@ func (m Model) renderActionsList(w int) []renderedLine {
 		}
 		title := padRight(label, titleColW)
 
+		titleStyle := styleText
+		if isSel {
+			titleStyle = styleSelTitle
+		}
 		rowText := " " +
 			padCenterStyled(glyph, ciColW) +
 			" " +
-			styleText.Render(title) +
+			titleStyle.Render(title) +
 			padLeftStyled(styleMuted.Render(age)+" ", durColW)
 		if isSel {
-			rowText = styleRowSelected.Width(w).Render(rowText)
+			rowText = highlightRow(rowText, w)
 		}
 
 		lines = append(lines, renderedLine{

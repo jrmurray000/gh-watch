@@ -118,13 +118,21 @@ func TestWideLeftRightMasterDetailAndWheelRouting(t *testing.T) {
 		}
 	}
 
-	// Verify vertical divider '│' appears in body rows and respects configured ListPercent.
+	// Verify vertical divider '│' appears at the expected display column for 30% ListPercent.
 	m.cfg.ListPercent = 30
 	v30 := m.View()
 	lines30 := strings.Split(v30.Content, "\n")
-	sepCol := strings.Index(stripBasicANSI(lines30[4]), "│")
+	plainRow4 := stripBasicANSI(lines30[4])
+	if !strings.HasPrefix(plainRow4, "▎") {
+		t.Fatalf("expected active row indicator '▎' on selected row, got %q", plainRow4)
+	}
+	before, _, foundSep := strings.Cut(plainRow4, "│")
+	if !foundSep {
+		t.Fatalf("expected vertical divider '│' on row 4, got %q", plainRow4)
+	}
+	sepCol := lipgloss.Width(before)
 	if sepCol < 25 || sepCol > 35 {
-		t.Fatalf("expected vertical divider near col ~29 for 30%% split on 100w, got col %d", sepCol)
+		t.Fatalf("expected vertical divider near display col ~29 for 30%% split on 100w, got col %d", sepCol)
 	}
 
 	// Verify mergeability card with Checks, Comments, and Approvals renders in PR detail pane.
