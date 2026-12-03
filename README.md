@@ -10,17 +10,27 @@ A lightweight, mouse-friendly terminal UI for watching live **GitHub Pull Reques
 - **Faceted search:** Driven by standard GitHub search qualifiers (`repo:owner/name is:open`, `author:@me`, `review-requested:@me`, etc.) with saved presets.
 - **Actions repo selector:** Automatically follows `repo:` in your filter, or shows a clickable repo picker on the Actions tab when viewing cross-repo queries.
 
-## Build & Install
+## Install as a `gh` CLI Extension
+
+From GitHub releases (precompiled binary, no Go required):
+
+```bash
+gh extension install jrmurray000/gh-watch
+gh watch
+```
+
+Or build and install locally from this checkout:
 
 ```bash
 go build -o gh-watch ./cmd/gh-watch
-```
-
-Install as a local `gh` CLI extension (`gh watch`):
-
-```bash
 gh extension install .
 gh watch
+```
+
+To cut a new precompiled release:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
 ```
 
 ## Usage
