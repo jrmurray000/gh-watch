@@ -89,6 +89,12 @@ type clockTickMsg struct{}
 
 type browserErrMsg struct{ err error }
 
+type prMergedMsg struct {
+	prKey  string
+	number int
+	err    error
+}
+
 // Model is the root Bubble Tea v2 model for gh-watch.
 type Model struct {
 	client      *gh.Client
@@ -123,6 +129,10 @@ type Model struct {
 	selectedIdx  map[Tab]int
 	scrollOff    map[Tab]int
 	detailScroll int
+
+	mergeArmedKey string
+	mergingKey    string
+	statusNotice  string
 
 	pollGen      map[Tab]int
 	spinnerFrame int
@@ -289,6 +299,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastErr = "open browser: " + msg.err.Error()
 		}
 		return m, nil
+
+	case prMergedMsg:
+		m.mergingKey = ""
+		m.mergeArmedKey = ""
+		if msg.err != nil {
+			m.lastErr = msg.err.Error()
+			return m, nil
+		}
+		m.lastErr = ""
+		m.statusNotice = fmt.Sprintf("✓ Merged #%d", msg.number)
+		m.loadingPRs = true
+		m.loadingActions = true
+		return m, m.batchWithSpinner(tea.Batch(m.fetchPRsCmd(), m.fetchActionsCmd()))
 	}
 
 	if m.filterActive {
@@ -338,6 +361,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.presetMenuOpen = false
 		m.repoMenuOpen = false
+		m.mergeArmedKey = ""
 		return m, nil
 	case "1":
 		return m.switchTab(TabPRs)
@@ -435,6 +459,15 @@ func (m Model) handleAction(act uiActionMsg) (tea.Model, tea.Cmd) {
 	case actionScrollDetail:
 		m.scrollDetailBy(act.index)
 		return m, nil
+	case actionMergeArm:
+		m.mergeArmedKey = act.key
+		m.statusNotice = ""
+		return m, nil
+	case actionMergeCancel:
+		m.mergeArmedKey = ""
+		return m, nil
+	case actionMergeConfirm:
+		return m.confirmMergePR(act.key)
 	}
 	return m, nil
 }
@@ -442,6 +475,7 @@ func (m Model) handleAction(act uiActionMsg) (tea.Model, tea.Cmd) {
 func (m Model) switchTab(t Tab) (Model, tea.Cmd) {
 	m.presetMenuOpen = false
 	m.repoMenuOpen = false
+	m.mergeArmedKey = ""
 	if m.activeTab == t {
 		return m, nil
 	}
@@ -504,6 +538,8 @@ func (m Model) selectItem(idx int) (Model, tea.Cmd) {
 	if m.selectedIdx[m.activeTab] != idx {
 		m.selectedIdx[m.activeTab] = idx
 		m.detailScroll = 0
+		m.mergeArmedKey = ""
+		m.statusNotice = ""
 	}
 	// If selecting an Actions run whose jobs haven't been loaded yet, fetch them immediately.
 	if m.activeTab == TabActions && idx < len(m.actions) && !m.actions[idx].JobsLoaded {
@@ -647,8 +683,29 @@ func (m *Model) ensureDefaultSelectedRepo() {
 }
 
 func (m Model) needsSpinner() bool {
-	return m.loadingPRs || m.loadingIssues || m.loadingActions ||
+	return m.loadingPRs || m.loadingIssues || m.loadingActions || m.mergingKey != "" ||
 		gh.HasActivePRChecks(m.prs) || gh.HasActiveWorkflowRuns(m.actions)
+}
+
+func (m Model) confirmMergePR(key string) (Model, tea.Cmd) {
+	if m.mergingKey != "" {
+		return m, nil
+	}
+	for _, pr := range m.prs {
+		if pr.Key() == key {
+			m.mergeArmedKey = ""
+			m.mergingKey = key
+			client := m.client
+			return m, m.batchWithSpinner(func() tea.Msg {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				err := client.MergePR(ctx, pr.Repo, pr.Number, pr.HeadSHA)
+				return prMergedMsg{prKey: key, number: pr.Number, err: err}
+			})
+		}
+	}
+	m.mergeArmedKey = ""
+	return m, nil
 }
 
 func (m *Model) batchWithSpinner(cmd tea.Cmd) tea.Cmd {
@@ -1293,6 +1350,10 @@ func (m Model) renderFooter(w int) (string, []hitRegion) {
 	if m.lastErr != "" {
 		errText := styleRed.Render(" ✗ " + truncate(m.lastErr, max(8, w-4)))
 		return errText, []hitRegion{{x0: 0, x1: w, action: uiActionMsg{kind: actionRefresh}}}
+	}
+	if m.statusNotice != "" {
+		notice := styleGreen.Render(" " + truncate(m.statusNotice, max(8, w-2)))
+		return notice, []hitRegion{{x0: 0, x1: w, action: uiActionMsg{kind: actionRefresh}}}
 	}
 
 	syncStr := "↻ syncing"

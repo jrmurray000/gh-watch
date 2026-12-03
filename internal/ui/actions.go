@@ -17,6 +17,9 @@ const (
 	actionRefresh
 	actionScrollMaster
 	actionScrollDetail
+	actionMergeArm
+	actionMergeConfirm
+	actionMergeCancel
 )
 
 type uiActionMsg struct {

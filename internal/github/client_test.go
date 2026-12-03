@@ -92,3 +92,31 @@ func TestComputeInterval(t *testing.T) {
 		t.Errorf("background tab interval = %v, want 60s", d)
 	}
 }
+
+func TestClientMergePR(t *testing.T) {
+	var gotMethod, gotPath, gotBody string
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			gotMethod = r.Method
+			gotPath = r.URL.Path
+			b, _ := io.ReadAll(r.Body)
+			gotBody = string(b)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"merged":true}`)),
+			}, nil
+		}),
+	}
+
+	c := NewClientWithConfig("https://api.github.test", "test-token", httpClient)
+	if err := c.MergePR(context.Background(), "acme/app", 101, "deadbeef"); err != nil {
+		t.Fatalf("MergePR error: %v", err)
+	}
+	if gotMethod != http.MethodPut || gotPath != "/repos/acme/app/pulls/101/merge" {
+		t.Fatalf("unexpected request: %s %s", gotMethod, gotPath)
+	}
+	if !strings.Contains(gotBody, `"sha":"deadbeef"`) {
+		t.Fatalf("expected sha in merge body, got %q", gotBody)
+	}
+}

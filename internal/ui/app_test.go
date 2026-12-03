@@ -275,3 +275,54 @@ func TestCtrlCAndCtrlZWorkGlobally(t *testing.T) {
 		t.Fatalf("expected tea.SuspendMsg from ctrl+z, got %T", cmd())
 	}
 }
+
+func TestMergeButtonOnlyOnReadyPRAndConfirmFlow(t *testing.T) {
+	m := newTestModel()
+	m.width = 100
+	m.height = 28
+
+	// PR #101 has an in-progress check -> NOT ready -> should not show Merge button.
+	vPending := m.View()
+	if strings.Contains(vPending.Content, " Merge ") {
+		t.Fatalf("did not expect Merge button when checks are running")
+	}
+
+	// Select PR #102 (clean, ready to merge) -> should show clickable Merge button.
+	m.prs[1].MergeableState = "clean"
+	m.selectedIdx[TabPRs] = 1
+	vReady := m.View()
+	if !strings.Contains(vReady.Content, "Ready to merge") || !strings.Contains(vReady.Content, "Merge") {
+		t.Fatalf("expected Ready to merge + Merge button for PR #102, got:\n%s", vReady.Content)
+	}
+
+	// Find and click the Merge button -> should arm confirmation (Confirm? + ✕).
+	var armCmd tea.Cmd
+	for y, line := range strings.Split(vReady.Content, "\n") {
+		plain := stripBasicANSI(line)
+		if idx := strings.Index(plain, " Merge "); idx >= 0 {
+			before := plain[:idx+2]
+			armCmd = vReady.OnMouse(tea.MouseClickMsg{X: lipgloss.Width(before), Y: y, Button: tea.MouseLeft})
+			break
+		}
+	}
+	if armCmd == nil {
+		t.Fatalf("expected click on Merge button to return arm cmd")
+	}
+	updated, _ := m.Update(armCmd())
+	m = updated.(Model)
+	if m.mergeArmedKey != "acme/app#102" {
+		t.Fatalf("expected mergeArmedKey=acme/app#102, got %q", m.mergeArmedKey)
+	}
+
+	vArmed := m.View()
+	if !strings.Contains(vArmed.Content, "Confirm?") {
+		t.Fatalf("expected Confirm? button after clicking Merge, got:\n%s", vArmed.Content)
+	}
+
+	// Esc cancels armed merge.
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = updated.(Model)
+	if m.mergeArmedKey != "" {
+		t.Fatalf("expected Esc to clear mergeArmedKey, got %q", m.mergeArmedKey)
+	}
+}

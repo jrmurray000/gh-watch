@@ -193,7 +193,7 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 	// Need at least 26 cols for a clean 3-column bordered card.
 	innerW := w - 4 // " ╭" + innerW + "╮ "
 	if innerW < 23 {
-		statusGlyph, statusText := m.prMergeabilitySummary(pr)
+		statusGlyph, statusText, _ := m.prMergeabilitySummary(pr)
 		return []renderedLine{{text: " " + statusGlyph + " " + truncateStyled(statusText, max(6, w-4))}}
 	}
 
@@ -209,9 +209,56 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 	midBorder := " " + bdr("├"+strings.Repeat("─", c1)+"┬"+strings.Repeat("─", c2)+"┬"+strings.Repeat("─", c3)+"┤")
 	botBorder := " " + bdr("╰"+strings.Repeat("─", c1)+"┴"+strings.Repeat("─", c2)+"┴"+strings.Repeat("─", c3)+"╯")
 
-	// Mergeability summary line
-	statusGlyph, statusText := m.prMergeabilitySummary(pr)
-	summaryContent := " " + statusGlyph + " " + truncateStyled(statusText, max(4, innerW-4))
+	// Mergeability summary line (+ clickable green [Merge] button when ready)
+	statusGlyph, statusText, ready := m.prMergeabilitySummary(pr)
+	var summaryRegs []hitRegion
+	var summaryContent string
+	prKey := pr.Key()
+
+	if ready {
+		var rightCtrl string
+		var rightW int
+		switch {
+		case m.mergingKey == prKey:
+			rightCtrl = throbberGlyph(m.spinnerFrame) + " " + styleMuted.Render("Merging…")
+			rightW = lipgloss.Width(rightCtrl)
+		case m.mergeArmedKey == prKey:
+			confirmBtn := styleConfirmBtn.Render("Confirm?")
+			cancelBtn := styleCancelBtn.Render("✕")
+			confirmW := lipgloss.Width(confirmBtn)
+			cancelW := lipgloss.Width(cancelBtn)
+			rightCtrl = confirmBtn + " " + cancelBtn
+			rightW = confirmW + 1 + cancelW
+			btnStartX := 2 + innerW - rightW - 1 // " │" (2) + innerW - rightW - 1 trailing space
+			summaryRegs = append(summaryRegs,
+				hitRegion{
+					x0: btnStartX, x1: btnStartX + confirmW,
+					action: uiActionMsg{kind: actionMergeConfirm, key: prKey},
+				},
+				hitRegion{
+					x0: btnStartX + confirmW + 1, x1: btnStartX + rightW,
+					action: uiActionMsg{kind: actionMergeCancel},
+				},
+			)
+		default:
+			mergeBtn := styleMergeBtn.Render("Merge")
+			rightW = lipgloss.Width(mergeBtn)
+			rightCtrl = mergeBtn
+			btnStartX := 2 + innerW - rightW - 1
+			summaryRegs = append(summaryRegs, hitRegion{
+				x0: btnStartX, x1: btnStartX + rightW,
+				action: uiActionMsg{kind: actionMergeArm, key: prKey},
+			})
+		}
+
+		leftAvail := max(4, innerW-rightW-5)
+		leftPart := " " + statusGlyph + " " + truncateStyled(statusText, leftAvail)
+		lw := lipgloss.Width(leftPart)
+		gap := max(1, innerW-lw-rightW-1)
+		summaryContent = leftPart + strings.Repeat(" ", gap) + rightCtrl + " "
+	} else {
+		summaryContent = " " + statusGlyph + " " + truncateStyled(statusText, max(4, innerW-4))
+	}
 	summaryLine := " " + bdr("│") + padStyledToWidth(summaryContent, innerW) + bdr("│")
 
 	// Column 1: Checks
@@ -258,7 +305,7 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 
 	return []renderedLine{
 		{text: topBorder},
-		{text: summaryLine},
+		{text: summaryLine, regions: summaryRegs},
 		{text: midBorder},
 		{text: labelRow},
 		{text: barRow},
@@ -266,34 +313,34 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 	}
 }
 
-func (m Model) prMergeabilitySummary(pr gh.PullRequest) (string, string) {
+func (m Model) prMergeabilitySummary(pr gh.PullRequest) (string, string, bool) {
 	if pr.Draft {
-		return styleMuted.Render("○"), styleMuted.Render("Draft pull request")
+		return styleMuted.Render("○"), styleMuted.Render("Draft pull request"), false
 	}
 	if pr.MergeableState == "dirty" {
-		return styleRed.Render("✗"), styleRed.Render("Merge conflicts")
+		return styleRed.Render("✗"), styleRed.Render("Merge conflicts"), false
 	}
 	if pr.ReviewState() == gh.ReviewChangesRequested {
-		return styleRed.Render("!"), styleRed.Render("Changes requested")
+		return styleRed.Render("!"), styleRed.Render("Changes requested"), false
 	}
 	if pr.CIState() == gh.CIFailure || pr.MergeableState == "unstable" {
-		return styleRed.Render("✗"), styleRed.Render("Checks failing")
+		return styleRed.Render("✗"), styleRed.Render("Checks failing"), false
 	}
 	if pr.CIState() == gh.CIPending {
-		return throbberGlyph(m.spinnerFrame), styleYellow.Render("Checks running")
+		return throbberGlyph(m.spinnerFrame), styleYellow.Render("Checks running"), false
 	}
 	switch pr.MergeableState {
 	case "clean", "has_hooks":
-		return styleGreen.Render("✓"), styleBold.Render("Ready to merge")
+		return styleGreen.Render("✓"), styleBold.Render("Ready to merge"), true
 	case "behind":
-		return styleYellow.Render("○"), styleYellow.Render("Branch out of date")
+		return styleYellow.Render("○"), styleYellow.Render("Branch out of date"), false
 	case "blocked":
-		return styleYellow.Render("○"), styleYellow.Render("Merge blocked")
+		return styleYellow.Render("○"), styleYellow.Render("Merge blocked"), false
 	default:
 		if !pr.Enriched {
-			return throbberGlyph(m.spinnerFrame), styleMuted.Render("Checking mergeability…")
+			return throbberGlyph(m.spinnerFrame), styleMuted.Render("Checking mergeability…"), false
 		}
-		return styleGreen.Render("✓"), styleBold.Render("Ready to merge")
+		return styleGreen.Render("✓"), styleBold.Render("Ready to merge"), true
 	}
 }
 

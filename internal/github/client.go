@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -585,4 +586,60 @@ func (c *Client) ListWorkflowJobs(ctx context.Context, repo string, runID int64)
 		})
 	}
 	return jobs, nil
+}
+
+// MergePR merges a pull request via GitHub's REST API, passing sha when non-empty
+// to prevent merging if a new commit was pushed since the PR was last loaded.
+func (c *Client) MergePR(ctx context.Context, repo string, number int, sha string) error {
+	if repo == "" || number <= 0 {
+		return errors.New("invalid pull request target")
+	}
+	path := fmt.Sprintf("/repos/%s/pulls/%d/merge", repo, number)
+	payload := map[string]string{}
+	if sha != "" {
+		payload["sha"] = sha
+	}
+	rawBody, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.baseURL+path, bytes.NewReader(rawBody))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "gh-watch")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	c.updateRateLimit(resp.Header, false)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var apiErr struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(body, &apiErr) == nil && apiErr.Message != "" {
+			return fmt.Errorf("merge #%d failed: %s", number, apiErr.Message)
+		}
+		return fmt.Errorf("merge #%d failed (status %d): %s", number, resp.StatusCode, truncateErr(body))
+	}
+
+	// Clear cached ETags so the immediate refresh picks up the merged state cleanly.
+	c.mu.Lock()
+	c.cache = make(map[string]cacheEntry)
+	c.mu.Unlock()
+	return nil
 }
