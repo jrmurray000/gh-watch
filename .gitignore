@@ -1,0 +1,11 @@
+# Build artifacts
+/gh-watch
+/bin/
+*.exe
+*.test
+*.out
+
+# OS & editor
+.DS_Store
+.idea/
+.vscode/

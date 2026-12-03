@@ -1,0 +1,121 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/mattn/go-runewidth"
+)
+
+var (
+	colorAccent  = lipgloss.Color("#7aa2f7")
+	colorGreen   = lipgloss.Color("#9ece6a")
+	colorYellow  = lipgloss.Color("#e0af68")
+	colorRed     = lipgloss.Color("#f7768e")
+	colorMuted   = lipgloss.Color("#787c99")
+	colorSubtle  = lipgloss.Color("#414868")
+	colorText    = lipgloss.Color("#c0caf5")
+	colorBgSel   = lipgloss.Color("#292e42")
+	colorBgBtn   = lipgloss.Color("#33467c")
+	colorBgTab   = lipgloss.Color("#3d59a1")
+	colorBgMenu  = lipgloss.Color("#1f2335")
+
+	styleTabActive   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#ffffff")).Background(colorBgTab).Padding(0, 1)
+	styleTabInactive = lipgloss.NewStyle().Foreground(colorMuted).Padding(0, 1)
+	styleDivider     = lipgloss.NewStyle().Foreground(colorSubtle)
+	styleFilterBar   = lipgloss.NewStyle().Foreground(colorText)
+	styleFilterFocus = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+	styleMuted       = lipgloss.NewStyle().Foreground(colorMuted)
+	styleText        = lipgloss.NewStyle().Foreground(colorText)
+	styleBold        = lipgloss.NewStyle().Foreground(colorText).Bold(true)
+	styleRowSelected = lipgloss.NewStyle().Background(colorBgSel)
+	styleOpenBtn     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#ffffff")).Background(colorBgBtn).Padding(0, 1)
+	styleChip        = lipgloss.NewStyle().Foreground(colorAccent).Background(colorBgSel).Padding(0, 1)
+	styleMenuRow     = lipgloss.NewStyle().Foreground(colorText).Background(colorBgMenu)
+	styleMenuActive  = lipgloss.NewStyle().Foreground(lipgloss.Color("#ffffff")).Background(colorBgTab).Bold(true)
+
+	styleGreen  = lipgloss.NewStyle().Foreground(colorGreen)
+	styleYellow = lipgloss.NewStyle().Foreground(colorYellow)
+	styleRed    = lipgloss.NewStyle().Foreground(colorRed)
+	styleAccent = lipgloss.NewStyle().Foreground(colorAccent)
+)
+
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+// truncate cuts s to at most maxW terminal display columns, appending "…" if truncated.
+func truncate(s string, maxW int) string {
+	if maxW <= 0 {
+		return ""
+	}
+	if runewidth.StringWidth(s) <= maxW {
+		return s
+	}
+	if maxW == 1 {
+		return "…"
+	}
+	var b strings.Builder
+	w := 0
+	for _, r := range s {
+		rw := runewidth.RuneWidth(r)
+		if w+rw > maxW-1 {
+			break
+		}
+		b.WriteRune(r)
+		w += rw
+	}
+	b.WriteRune('…')
+	return b.String()
+}
+
+// padRight pads plain text with spaces to exact display width w (truncating if longer).
+func padRight(s string, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	s = truncate(s, w)
+	sw := runewidth.StringWidth(s)
+	if sw < w {
+		return s + strings.Repeat(" ", w-sw)
+	}
+	return s
+}
+
+func formatAge(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	d := time.Since(t)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+}
+
+func formatDuration(start, end time.Time) string {
+	if start.IsZero() {
+		return ""
+	}
+	if end.IsZero() {
+		end = time.Now()
+	}
+	d := end.Sub(start)
+	if d < 0 {
+		d = 0
+	}
+	secs := int(d.Seconds())
+	if secs < 60 {
+		return fmt.Sprintf("%ds", secs)
+	}
+	return fmt.Sprintf("%dm%02ds", secs/60, secs%60)
+}

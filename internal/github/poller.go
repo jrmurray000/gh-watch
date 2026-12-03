@@ -1,0 +1,175 @@
+package github
+
+import (
+	"context"
+	"sort"
+	"sync"
+	"time"
+)
+
+const (
+	maxEnrichPRs   = 20
+	enrichWorkers  = 4
+	coreLowWater   = 200
+	searchLowWater = 5
+)
+
+// ComputeInterval picks the next poll duration based on whether active CI is running
+// and whether GitHub rate-limit quotas are running low.
+func ComputeInterval(base, fast time.Duration, hasActive bool, rl RateLimit, isBackground bool) time.Duration {
+	d := base
+	if hasActive && fast > 0 && fast < base {
+		d = fast
+	}
+	if isBackground {
+		d = max(d*2, 60*time.Second)
+	}
+	if rl.CoreLimit > 0 && rl.CoreRemaining < coreLowWater {
+		d *= 2
+	}
+	if rl.SearchLimit > 0 && rl.SearchRemaining < searchLowWater {
+		d *= 2
+	}
+	if d < 3*time.Second {
+		d = 3 * time.Second
+	}
+	return d
+}
+
+// HasActivePRChecks returns true if any PR has queued or in-progress CI checks.
+func HasActivePRChecks(prs []PullRequest) bool {
+	for _, pr := range prs {
+		if pr.CIState() == CIPending {
+			return true
+		}
+	}
+	return false
+}
+
+// HasActiveWorkflowRuns returns true if any workflow run is queued or in-progress.
+func HasActiveWorkflowRuns(runs []WorkflowRun) bool {
+	for _, r := range runs {
+		if r.AggregateStatus() == CIPending {
+			return true
+		}
+	}
+	return false
+}
+
+// FetchPRs searches for PRs matching query and concurrently enriches the top open PRs
+// with check-runs, reviews, and mergeability (using ETag-cached REST calls).
+func (c *Client) FetchPRs(ctx context.Context, query string) ([]PullRequest, RateLimit, error) {
+	prs, _, err := c.SearchPRs(ctx, query, 25)
+	if err != nil {
+		return nil, c.RateLimit(), err
+	}
+
+	limit := len(prs)
+	if limit > maxEnrichPRs {
+		limit = maxEnrichPRs
+	}
+
+	type job struct {
+		idx int
+		pr  PullRequest
+	}
+	jobs := make(chan job, limit)
+	for i := 0; i < limit; i++ {
+		jobs <- job{idx: i, pr: prs[i]}
+	}
+	close(jobs)
+
+	var wg sync.WaitGroup
+	workers := enrichWorkers
+	if limit < workers {
+		workers = limit
+	}
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range jobs {
+				if enriched, err := c.EnrichPR(ctx, j.pr); err == nil {
+					prs[j.idx] = enriched
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	return prs, c.RateLimit(), nil
+}
+
+// FetchIssues searches for Issues matching query.
+func (c *Client) FetchIssues(ctx context.Context, query string) ([]Issue, RateLimit, error) {
+	issues, _, err := c.SearchIssues(ctx, query, 25)
+	if err != nil {
+		return nil, c.RateLimit(), err
+	}
+	return issues, c.RateLimit(), nil
+}
+
+// FetchActions fetches workflow runs across one or more target repos, merges them
+// by most recently updated, and loads jobs for any expanded run keys.
+func (c *Client) FetchActions(ctx context.Context, repos []string, expandedKeys map[string]bool) ([]WorkflowRun, RateLimit, error) {
+	if len(repos) == 0 {
+		return nil, c.RateLimit(), nil
+	}
+
+	var mu sync.Mutex
+	var allRuns []WorkflowRun
+	var firstErr error
+	var wg sync.WaitGroup
+
+	for _, repo := range repos {
+		repo := repo
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runs, _, err := c.ListWorkflowRuns(ctx, repo, 20)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				return
+			}
+			allRuns = append(allRuns, runs...)
+		}()
+	}
+	wg.Wait()
+
+	if len(allRuns) == 0 && firstErr != nil {
+		return nil, c.RateLimit(), firstErr
+	}
+
+	sort.Slice(allRuns, func(i, j int) bool {
+		return allRuns[i].UpdatedAt.After(allRuns[j].UpdatedAt)
+	})
+	if len(allRuns) > 30 {
+		allRuns = allRuns[:30]
+	}
+
+	// Fetch jobs for any expanded workflow runs concurrently.
+	if len(expandedKeys) > 0 {
+		var jobWG sync.WaitGroup
+		for i := range allRuns {
+			if !expandedKeys[allRuns[i].Key()] {
+				continue
+			}
+			idx := i
+			jobWG.Add(1)
+			go func() {
+				defer jobWG.Done()
+				if jobs, err := c.ListWorkflowJobs(ctx, allRuns[idx].Repo, allRuns[idx].ID); err == nil {
+					allRuns[idx].Jobs = jobs
+					allRuns[idx].JobsLoaded = true
+				}
+			}()
+		}
+		jobWG.Wait()
+	}
+
+	return allRuns, c.RateLimit(), nil
+}
