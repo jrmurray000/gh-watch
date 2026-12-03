@@ -8,8 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/johnmurray/gh-watch/internal/config"
-	gh "github.com/johnmurray/gh-watch/internal/github"
+	"github.com/jrmurray000/gh-watch/internal/config"
+	gh "github.com/jrmurray000/gh-watch/internal/github"
 )
 
 func newTestModel() Model {

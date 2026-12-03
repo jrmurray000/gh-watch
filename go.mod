@@ -1,4 +1,4 @@
-module github.com/johnmurray/gh-watch
+module github.com/jrmurray000/gh-watch
 
 go 1.27.4
 

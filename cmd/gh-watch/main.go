@@ -9,9 +9,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/repository"
 
-	"github.com/johnmurray/gh-watch/internal/config"
-	gh "github.com/johnmurray/gh-watch/internal/github"
-	"github.com/johnmurray/gh-watch/internal/ui"
+	"github.com/jrmurray000/gh-watch/internal/config"
+	gh "github.com/jrmurray000/gh-watch/internal/github"
+	"github.com/jrmurray000/gh-watch/internal/ui"
 )
 
 func main() {

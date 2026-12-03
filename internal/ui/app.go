@@ -13,8 +13,8 @@ import (
 	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/mattn/go-runewidth"
 
-	"github.com/johnmurray/gh-watch/internal/config"
-	gh "github.com/johnmurray/gh-watch/internal/github"
+	"github.com/jrmurray000/gh-watch/internal/config"
+	gh "github.com/jrmurray000/gh-watch/internal/github"
 )
 
 // Tab identifies one of the three primary views.
