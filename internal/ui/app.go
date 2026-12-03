@@ -26,6 +26,8 @@ const (
 	TabActions
 )
 
+const wideSplitThreshold = 80
+
 // ParseTab converts a string flag/config value into a Tab.
 func ParseTab(s string) Tab {
 	switch strings.ToLower(strings.TrimSpace(s)) {
@@ -118,9 +120,9 @@ type Model struct {
 	lastErr   string
 	rateLimit gh.RateLimit
 
-	selectedIdx map[Tab]int
-	scrollOff   map[Tab]int
-	expanded    map[string]bool // multiple rows can be expanded simultaneously
+	selectedIdx  map[Tab]int
+	scrollOff    map[Tab]int
+	detailScroll int
 
 	pollGen      map[Tab]int
 	spinnerFrame int
@@ -146,7 +148,6 @@ func NewModel(opts Options) Model {
 		filterInput: ti,
 		selectedIdx: map[Tab]int{TabPRs: 0, TabIssues: 0, TabActions: 0},
 		scrollOff:   map[Tab]int{TabPRs: 0, TabIssues: 0, TabActions: 0},
-		expanded:    make(map[string]bool),
 		pollGen:     map[Tab]int{TabPRs: 1, TabIssues: 1, TabActions: 1},
 		rateLimit:   opts.Client.RateLimit(),
 	}
@@ -156,11 +157,8 @@ func NewModel(opts Options) Model {
 	return m
 }
 
-// Init kicks off initial fetches for all three tabs and starts the spinner if needed.
+// Init kicks off initial fetches for all three tabs and starts the throbber and clock.
 func (m Model) Init() tea.Cmd {
-	m.loadingPRs = true
-	m.loadingIssues = true
-	m.loadingActions = true
 	return tea.Batch(
 		m.fetchPRsCmd(),
 		m.fetchIssuesCmd(),
@@ -179,8 +177,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.width < 24 {
 			m.width = 24
 		}
-		if m.height < 10 {
-			m.height = 10
+		if m.height < 12 {
+			m.height = 12
 		}
 		m.filterInput.SetWidth(max(10, m.width-10))
 		return m, nil
@@ -196,14 +194,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case clockTickMsg:
 		return m, clockTickCmd()
-
-	case tea.MouseWheelMsg:
-		if msg.Button == tea.MouseWheelUp {
-			m.scrollBy(-3)
-		} else if msg.Button == tea.MouseWheelDown {
-			m.scrollBy(3)
-		}
-		return m, nil
 
 	case uiActionMsg:
 		return m.handleAction(msg)
@@ -245,7 +235,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.lastErr = msg.err.Error()
 		} else {
-			// Preserve already-loaded jobs for runs that remain expanded if not refreshed.
 			prevJobs := make(map[string][]gh.WorkflowJob)
 			for _, r := range m.actions {
 				if r.JobsLoaded {
@@ -361,14 +350,16 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "shift+tab":
 		return m.switchTab((m.activeTab + 2) % 3)
 	case "j", "down":
-		m.moveSelection(1)
-		return m, nil
+		return m.moveSelection(1)
 	case "k", "up":
-		m.moveSelection(-1)
+		return m.moveSelection(-1)
+	case "J", "pgdown":
+		m.scrollDetailBy(3)
 		return m, nil
-	case "enter", "space", " ":
-		return m.toggleSelectedExpand()
-	case "o":
+	case "K", "pgup":
+		m.scrollDetailBy(-3)
+		return m, nil
+	case "enter", "o":
 		if u := m.selectedURL(); u != "" {
 			return m, openBrowserCmd(u)
 		}
@@ -423,14 +414,14 @@ func (m Model) handleAction(act uiActionMsg) (tea.Model, tea.Cmd) {
 	case actionSelectRepo:
 		m.repoMenuOpen = false
 		m.selectedRepo = act.value
+		m.detailScroll = 0
 		m.pollGen[TabActions]++
 		m.loadingActions = true
 		return m, m.batchWithSpinner(m.fetchActionsCmd())
-	case actionToggleExpand:
+	case actionSelectItem:
 		m.presetMenuOpen = false
 		m.repoMenuOpen = false
-		m.selectedIdx[m.activeTab] = act.index
-		return m.toggleExpandByKey(act.key)
+		return m.selectItem(act.index)
 	case actionOpenURL:
 		if act.value != "" {
 			return m, openBrowserCmd(act.value)
@@ -438,6 +429,12 @@ func (m Model) handleAction(act uiActionMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actionRefresh:
 		return m.refreshActive()
+	case actionScrollMaster:
+		m.scrollMasterBy(act.index)
+		return m, nil
+	case actionScrollDetail:
+		m.scrollDetailBy(act.index)
+		return m, nil
 	}
 	return m, nil
 }
@@ -449,7 +446,7 @@ func (m Model) switchTab(t Tab) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.activeTab = t
-	// Immediately refresh newly focused tab so it feels crisp.
+	m.detailScroll = 0
 	return m.refreshTab(t)
 }
 
@@ -465,6 +462,7 @@ func (m Model) applyQuery(q string) (Model, tea.Cmd) {
 	m.scrollOff[TabPRs] = 0
 	m.scrollOff[TabIssues] = 0
 	m.scrollOff[TabActions] = 0
+	m.detailScroll = 0
 	return m, m.batchWithSpinner(tea.Batch(
 		m.fetchPRsCmd(),
 		m.fetchIssuesCmd(),
@@ -492,45 +490,62 @@ func (m Model) refreshTab(t Tab) (Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) toggleSelectedExpand() (Model, tea.Cmd) {
-	idx := m.selectedIdx[m.activeTab]
-	switch m.activeTab {
-	case TabPRs:
-		if idx >= 0 && idx < len(m.prs) {
-			return m.toggleExpandByKey(m.prs[idx].Key())
-		}
-	case TabIssues:
-		if idx >= 0 && idx < len(m.issues) {
-			return m.toggleExpandByKey(m.issues[idx].Key())
-		}
-	case TabActions:
-		if idx >= 0 && idx < len(m.actions) {
-			return m.toggleExpandByKey(m.actions[idx].Key())
-		}
+func (m Model) selectItem(idx int) (Model, tea.Cmd) {
+	n := m.activeCount()
+	if n == 0 {
+		return m, nil
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= n {
+		idx = n - 1
+	}
+	if m.selectedIdx[m.activeTab] != idx {
+		m.selectedIdx[m.activeTab] = idx
+		m.detailScroll = 0
+	}
+	// If selecting an Actions run whose jobs haven't been loaded yet, fetch them immediately.
+	if m.activeTab == TabActions && idx < len(m.actions) && !m.actions[idx].JobsLoaded {
+		return m, m.fetchRunJobsCmd(m.actions[idx])
 	}
 	return m, nil
 }
 
-func (m Model) toggleExpandByKey(key string) (Model, tea.Cmd) {
-	if key == "" {
+func (m Model) moveSelection(delta int) (Model, tea.Cmd) {
+	n := m.activeCount()
+	if n == 0 {
 		return m, nil
 	}
-	nowExpanded := !m.expanded[key]
-	if nowExpanded {
-		m.expanded[key] = true
-	} else {
-		delete(m.expanded, key)
+	next := m.selectedIdx[m.activeTab] + delta
+	if next < 0 {
+		next = 0
 	}
+	if next >= n {
+		next = n - 1
+	}
+	m, cmd := m.selectItem(next)
+	// Keep the selected row visible inside the master scroll window.
+	if next < m.scrollOff[m.activeTab] {
+		m.scrollOff[m.activeTab] = next
+	}
+	return m, cmd
+}
 
-	// If expanding an Actions run whose jobs haven't been loaded yet, fetch jobs now.
-	if nowExpanded && m.activeTab == TabActions {
-		for _, r := range m.actions {
-			if r.Key() == key && !r.JobsLoaded {
-				return m, m.fetchRunJobsCmd(r)
-			}
-		}
+func (m *Model) scrollMasterBy(delta int) {
+	off := m.scrollOff[m.activeTab] + delta
+	if off < 0 {
+		off = 0
 	}
-	return m, nil
+	m.scrollOff[m.activeTab] = off
+}
+
+func (m *Model) scrollDetailBy(delta int) {
+	off := m.detailScroll + delta
+	if off < 0 {
+		off = 0
+	}
+	m.detailScroll = off
 }
 
 func (m Model) selectedURL() string {
@@ -552,27 +567,12 @@ func (m Model) selectedURL() string {
 	return ""
 }
 
-func (m *Model) moveSelection(delta int) {
-	n := m.activeCount()
-	if n == 0 {
-		return
+func (m Model) selectedActionKey() string {
+	idx := m.selectedIdx[TabActions]
+	if idx >= 0 && idx < len(m.actions) {
+		return m.actions[idx].Key()
 	}
-	idx := m.selectedIdx[m.activeTab] + delta
-	if idx < 0 {
-		idx = 0
-	}
-	if idx >= n {
-		idx = n - 1
-	}
-	m.selectedIdx[m.activeTab] = idx
-}
-
-func (m *Model) scrollBy(delta int) {
-	off := m.scrollOff[m.activeTab] + delta
-	if off < 0 {
-		off = 0
-	}
-	m.scrollOff[m.activeTab] = off
+	return ""
 }
 
 func (m *Model) clampSelection(t Tab) {
@@ -604,9 +604,6 @@ func (m Model) countForTab(t Tab) int {
 	}
 }
 
-// actionsRepos returns the repo(s) to poll for the Actions tab:
-// 1. Explicit repo: qualifiers from the active faceted search query, OR
-// 2. The user's selectedRepo from the Actions repo selector.
 func (m Model) actionsRepos() []string {
 	if fromQuery := gh.ExtractRepos(m.query); len(fromQuery) > 0 {
 		return fromQuery
@@ -617,7 +614,6 @@ func (m Model) actionsRepos() []string {
 	return nil
 }
 
-// candidateRepos collects unique repos from cwd, PRs, and Issues for the Actions repo picker.
 func (m Model) candidateRepos() []string {
 	seen := make(map[string]struct{})
 	var out []string
@@ -690,17 +686,14 @@ func (m Model) fetchIssuesCmd() tea.Cmd {
 func (m Model) fetchActionsCmd() tea.Cmd {
 	client := m.client
 	repos := m.actionsRepos()
-	expandedCopy := make(map[string]bool, len(m.expanded))
-	for k, v := range m.expanded {
-		expandedCopy[k] = v
-	}
+	selKey := m.selectedActionKey()
 	return func() tea.Msg {
 		if len(repos) == 0 {
 			return actionsLoadedMsg{repos: nil, runs: nil, rateLimit: client.RateLimit()}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		runs, rl, err := client.FetchActions(ctx, repos, expandedCopy)
+		runs, rl, err := client.FetchActions(ctx, repos, selKey)
 		return actionsLoadedMsg{repos: repos, runs: runs, rateLimit: rl, err: err}
 	}
 }
@@ -758,15 +751,16 @@ type renderedLine struct {
 	regions []hitRegion // y will be filled in once placed on screen
 }
 
-// View renders the full TUI and attaches a view-local mouse handler with exact hitboxes.
+// View renders the responsive master-detail TUI (left/right when wide, top/bottom when narrow)
+// and attaches a view-local mouse handler with exact hitboxes and per-pane scroll routing.
 func (m Model) View() tea.View {
 	w := m.width
 	h := m.height
 	if w < 24 {
 		w = 24
 	}
-	if h < 10 {
-		h = 10
+	if h < 12 {
+		h = 12
 	}
 
 	var outLines []string
@@ -781,7 +775,7 @@ func (m Model) View() tea.View {
 		outLines = append(outLines, line)
 	}
 
-	// Row 0: Tab bar + live pulse
+	// Row 0: Tab bar
 	tabLine, tabRegs := m.renderHeader(w)
 	pushLine(tabLine, tabRegs...)
 
@@ -823,39 +817,59 @@ func (m Model) View() tea.View {
 		}
 	}
 
-	// Divider + pinned column headers
+	// Top divider
 	pushLine(styleDivider.Render(strings.Repeat("─", w)))
-	pushLine(m.renderColumnHeader(w))
 
-	// Compute remaining height for the scrollable body (reserve 2 lines for bottom divider + footer)
-	headerRows := len(outLines)
-	bodyHeight := h - headerRows - 2
-	if bodyHeight < 1 {
-		bodyHeight = 1
+	bodyTopY := len(outLines)
+	bodyHeight := h - bodyTopY - 2 // reserve bottom divider + footer
+	if bodyHeight < 4 {
+		bodyHeight = 4
 	}
 
-	bodyLines := m.renderBody(w)
+	var detailRect paneRect
 
-	// Clamp scroll offset to available body lines
-	maxScroll := len(bodyLines) - bodyHeight
-	if maxScroll < 0 {
-		maxScroll = 0
-	}
-	scroll := m.scrollOff[m.activeTab]
-	if scroll > maxScroll {
-		scroll = maxScroll
-	}
-	if scroll < 0 {
-		scroll = 0
+	if w >= wideSplitThreshold {
+		// Left / Right Master-Detail split
+		masterW := max(36, (w-1)*48/100)
+		detailW := w - 1 - masterW
+		detailRect = paneRect{x0: masterW + 1, y0: bodyTopY, x1: w, y1: bodyTopY + bodyHeight}
+
+		masterLines := m.buildMasterBlock(masterW, bodyHeight)
+		detailLines := m.buildDetailBlock(detailW, bodyHeight)
+		sep := styleDivider.Render("│")
+
+		for i := 0; i < bodyHeight; i++ {
+			ml := masterLines[i]
+			dl := detailLines[i]
+
+			leftStr := padStyledToWidth(ml.text, masterW)
+			rightStr := padStyledToWidth(dl.text, detailW)
+
+			var combinedRegs []hitRegion
+			combinedRegs = append(combinedRegs, ml.regions...)
+			for _, dr := range dl.regions {
+				dr.x0 += masterW + 1
+				dr.x1 += masterW + 1
+				combinedRegs = append(combinedRegs, dr)
+			}
+			pushLine(leftStr+sep+rightStr, combinedRegs...)
+		}
+	} else {
+		// Top / Bottom Master-Detail split
+		masterH := max(3, bodyHeight/2)
+		detailH := max(2, bodyHeight-masterH-1)
+		detailTopY := bodyTopY + masterH + 1
+		detailRect = paneRect{x0: 0, y0: detailTopY, x1: w, y1: detailTopY + detailH}
+
+		for _, ml := range m.buildMasterBlock(w, masterH) {
+			pushLine(ml.text, ml.regions...)
+		}
+		pushLine(styleDivider.Render(strings.Repeat("─", w)))
+		for _, dl := range m.buildDetailBlock(w, detailH) {
+			pushLine(dl.text, dl.regions...)
+		}
 	}
 
-	end := scroll + bodyHeight
-	if end > len(bodyLines) {
-		end = len(bodyLines)
-	}
-	for i := scroll; i < end; i++ {
-		pushLine(bodyLines[i].text, bodyLines[i].regions...)
-	}
 	for len(outLines) < h-2 {
 		pushLine("")
 	}
@@ -869,9 +883,80 @@ func (m Model) View() tea.View {
 	v := tea.NewView(content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
-	v.OnMouse = makeMouseHandler(regions)
+	v.OnMouse = makeMouseHandler(regions, detailRect)
 	v.WindowTitle = "gh-watch"
 	return v
+}
+
+func (m Model) buildMasterBlock(w, h int) []renderedLine {
+	if h <= 0 {
+		return nil
+	}
+	out := make([]renderedLine, 0, h)
+	// Row 0 of Master is the pinned column header.
+	out = append(out, renderedLine{text: m.renderColumnHeader(w)})
+
+	listH := h - 1
+	if listH <= 0 {
+		return out
+	}
+
+	rows := m.renderMasterList(w)
+	maxScroll := max(0, len(rows)-listH)
+	scroll := m.scrollOff[m.activeTab]
+	if scroll > maxScroll {
+		scroll = maxScroll
+	}
+	if scroll < 0 {
+		scroll = 0
+	}
+	// Ensure selected row is visible if user navigated with keys.
+	sel := m.selectedIdx[m.activeTab]
+	if sel >= scroll+listH {
+		scroll = min(maxScroll, sel-listH+1)
+	}
+
+	end := min(len(rows), scroll+listH)
+	for i := scroll; i < end; i++ {
+		out = append(out, rows[i])
+	}
+	for len(out) < h {
+		out = append(out, renderedLine{text: ""})
+	}
+	return out
+}
+
+func (m Model) buildDetailBlock(w, h int) []renderedLine {
+	if h <= 0 {
+		return nil
+	}
+	all := m.renderDetailPane(w)
+	maxScroll := max(0, len(all)-h)
+	scroll := m.detailScroll
+	if scroll > maxScroll {
+		scroll = maxScroll
+	}
+	if scroll < 0 {
+		scroll = 0
+	}
+
+	out := make([]renderedLine, 0, h)
+	end := min(len(all), scroll+h)
+	for i := scroll; i < end; i++ {
+		out = append(out, all[i])
+	}
+	for len(out) < h {
+		out = append(out, renderedLine{text: ""})
+	}
+	return out
+}
+
+func padStyledToWidth(s string, w int) string {
+	sw := lipgloss.Width(s)
+	if sw < w {
+		return s + strings.Repeat(" ", w-sw)
+	}
+	return s
 }
 
 func (m Model) renderHeader(w int) (string, []hitRegion) {
@@ -918,10 +1003,7 @@ func (m Model) renderHeader(w int) (string, []hitRegion) {
 func (m Model) renderFilterBar(w int) (string, []hitRegion) {
 	presetBtn := styleChip.Render("▾")
 	presetW := lipgloss.Width(presetBtn)
-	inputAvail := w - presetW - 3 // "🔍 " + space before presetBtn
-	if inputAvail < 6 {
-		inputAvail = 6
-	}
+	inputAvail := max(6, w-presetW-3)
 
 	var left string
 	if m.filterActive {
@@ -932,10 +1014,7 @@ func (m Model) renderFilterBar(w int) (string, []hitRegion) {
 	}
 
 	leftW := lipgloss.Width(left)
-	pad := w - leftW - presetW
-	if pad < 1 {
-		pad = 1
-	}
+	pad := max(1, w-leftW-presetW)
 
 	regs := []hitRegion{
 		{x0: 0, x1: w - presetW, action: uiActionMsg{kind: actionFocusFilter}},
@@ -1006,7 +1085,7 @@ func (m Model) renderColumnHeader(w int) string {
 	}
 }
 
-func (m Model) renderBody(w int) []renderedLine {
+func (m Model) renderMasterList(w int) []renderedLine {
 	switch m.activeTab {
 	case TabPRs:
 		return m.renderPRList(w)
@@ -1021,11 +1100,10 @@ func (m Model) renderBody(w int) []renderedLine {
 
 func (m Model) renderPRList(w int) []renderedLine {
 	if len(m.prs) == 0 {
-		msg := "No pull requests match filter."
 		if m.loadingPRs {
 			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading pull requests…", w-3))}}
 		}
-		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
+		return []renderedLine{{text: styleMuted.Render(" " + truncate("No pull requests match filter.", w-1))}}
 	}
 
 	const (
@@ -1044,9 +1122,7 @@ func (m Model) renderPRList(w int) []renderedLine {
 	crossRepo := len(gh.ExtractRepos(m.query)) != 1
 	var lines []renderedLine
 	for i, pr := range m.prs {
-		key := pr.Key()
 		isSel := i == m.selectedIdx[TabPRs]
-		isExp := m.expanded[key]
 
 		revGlyph := m.prReviewGlyph(pr)
 		ciGlyph := m.prCIGlyph(pr)
@@ -1080,108 +1156,19 @@ func (m Model) renderPRList(w int) []renderedLine {
 			text: rowText,
 			regions: []hitRegion{{
 				x0: 0, x1: w,
-				action: uiActionMsg{kind: actionToggleExpand, index: i, key: key},
+				action: uiActionMsg{kind: actionSelectItem, index: i, key: pr.Key()},
 			}},
 		})
-
-		if isExp {
-			lines = append(lines, m.renderPRDetails(pr, w)...)
-		}
 	}
-	return lines
-}
-
-func (m Model) renderPRDetails(pr gh.PullRequest, w int) []renderedLine {
-	var lines []renderedLine
-	indent := "   "
-	avail := w - len(indent)
-	if avail < 10 {
-		avail = 10
-	}
-
-	// Line 1: Repo / branch / author / diff stats
-	meta := fmt.Sprintf("%s • @%s • +%d -%d • %s",
-		shortRepo(pr.Repo), pr.Author, pr.Additions, pr.Deletions, formatAge(pr.UpdatedAt))
-	if pr.MergeableState == "dirty" {
-		meta = "CONFLICT • " + meta
-	}
-	lines = append(lines, renderedLine{
-		text: indent + styleMuted.Render(truncate(meta, avail)),
-	})
-
-	// Line 2: Reviews summary
-	if len(pr.Reviews) > 0 {
-		var parts []string
-		for _, rv := range pr.Reviews {
-			switch rv.State {
-			case "APPROVED":
-				parts = append(parts, styleGreen.Render("✓")+"@"+rv.Author)
-			case "CHANGES_REQUESTED":
-				parts = append(parts, styleRed.Render("!")+"@"+rv.Author)
-			default:
-				parts = append(parts, styleMuted.Render("○")+"@"+rv.Author)
-			}
-		}
-		revLine := styleMuted.Render("Rev: ") + strings.Join(parts, " ")
-		lines = append(lines, renderedLine{text: indent + truncateStyled(revLine, avail)})
-	}
-
-	// Checks / Actions under this PR (each check with a URL is clickable!)
-	passed, total, pending, failed := pr.CheckCounts()
-	if total > 0 {
-		hdr := fmt.Sprintf("Checks: %d/%d", passed, total)
-		if failed > 0 {
-			hdr += fmt.Sprintf(" (%d fail)", failed)
-		} else if pending > 0 {
-			hdr += fmt.Sprintf(" (%d run)", pending)
-		}
-		lines = append(lines, renderedLine{
-			text: indent + styleBold.Render(truncate(hdr, avail)),
-		})
-		for _, ck := range pr.Checks {
-			g := m.ciGlyph(ck.AggregateStatus())
-			name := truncate(ck.Name, max(6, avail-3))
-			line := indent + " " + g + " " + styleText.Render(name)
-			var regs []hitRegion
-			if ck.HTMLURL != "" {
-				regs = append(regs, hitRegion{
-					x0: len(indent), x1: w,
-					action: uiActionMsg{kind: actionOpenURL, value: ck.HTMLURL},
-				})
-			}
-			lines = append(lines, renderedLine{text: line, regions: regs})
-		}
-	} else if pr.Enriched {
-		lines = append(lines, renderedLine{
-			text: indent + styleMuted.Render("Checks: none"),
-		})
-	} else {
-		lines = append(lines, renderedLine{
-			text: indent + styleMuted.Render("Loading checks…"),
-		})
-	}
-
-	// Action button row: [Open ↗]
-	btn := styleOpenBtn.Render("Open ↗")
-	btnW := lipgloss.Width(btn)
-	lines = append(lines, renderedLine{
-		text: indent + btn,
-		regions: []hitRegion{{
-			x0: len(indent), x1: len(indent) + btnW,
-			action: uiActionMsg{kind: actionOpenURL, value: pr.HTMLURL},
-		}},
-	})
-
 	return lines
 }
 
 func (m Model) renderIssueList(w int) []renderedLine {
 	if len(m.issues) == 0 {
-		msg := "No issues match filter."
 		if m.loadingIssues {
 			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading issues…", w-3))}}
 		}
-		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
+		return []renderedLine{{text: styleMuted.Render(" " + truncate("No issues match filter.", w-1))}}
 	}
 
 	const (
@@ -1194,9 +1181,7 @@ func (m Model) renderIssueList(w int) []renderedLine {
 	crossRepo := len(gh.ExtractRepos(m.query)) != 1
 	var lines []renderedLine
 	for i, is := range m.issues {
-		key := is.Key()
 		isSel := i == m.selectedIdx[TabIssues]
-		isExp := m.expanded[key]
 
 		glyph := styleGreen.Render("●")
 		if is.State == "closed" {
@@ -1223,49 +1208,10 @@ func (m Model) renderIssueList(w int) []renderedLine {
 			text: rowText,
 			regions: []hitRegion{{
 				x0: 0, x1: w,
-				action: uiActionMsg{kind: actionToggleExpand, index: i, key: key},
+				action: uiActionMsg{kind: actionSelectItem, index: i, key: is.Key()},
 			}},
 		})
-
-		if isExp {
-			lines = append(lines, m.renderIssueDetails(is, w)...)
-		}
 	}
-	return lines
-}
-
-func (m Model) renderIssueDetails(is gh.Issue, w int) []renderedLine {
-	var lines []renderedLine
-	indent := "   "
-	avail := max(10, w-len(indent))
-
-	meta := fmt.Sprintf("%s • @%s • %d comments • %s",
-		shortRepo(is.Repo), is.Author, is.Comments, formatAge(is.UpdatedAt))
-	lines = append(lines, renderedLine{
-		text: indent + styleMuted.Render(truncate(meta, avail)),
-	})
-
-	if len(is.Labels) > 0 {
-		lines = append(lines, renderedLine{
-			text: indent + styleAccent.Render(truncate("Labels: "+strings.Join(is.Labels, ", "), avail)),
-		})
-	}
-	if len(is.Assignees) > 0 {
-		lines = append(lines, renderedLine{
-			text: indent + styleMuted.Render(truncate("Assignees: @"+strings.Join(is.Assignees, ", @"), avail)),
-		})
-	}
-
-	btn := styleOpenBtn.Render("Open ↗")
-	btnW := lipgloss.Width(btn)
-	lines = append(lines, renderedLine{
-		text: indent + btn,
-		regions: []hitRegion{{
-			x0: len(indent), x1: len(indent) + btnW,
-			action: uiActionMsg{kind: actionOpenURL, value: is.HTMLURL},
-		}},
-	})
-
 	return lines
 }
 
@@ -1276,11 +1222,10 @@ func (m Model) renderActionsList(w int) []renderedLine {
 		}}
 	}
 	if len(m.actions) == 0 {
-		msg := "No workflow runs found."
 		if m.loadingActions {
 			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading workflow runs…", w-3))}}
 		}
-		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
+		return []renderedLine{{text: styleMuted.Render(" " + truncate("No workflow runs found.", w-1))}}
 	}
 
 	const (
@@ -1292,9 +1237,7 @@ func (m Model) renderActionsList(w int) []renderedLine {
 
 	var lines []renderedLine
 	for i, run := range m.actions {
-		key := run.Key()
 		isSel := i == m.selectedIdx[TabActions]
-		isExp := m.expanded[key]
 
 		glyph := m.ciGlyph(run.AggregateStatus())
 		age := formatAge(run.UpdatedAt)
@@ -1321,66 +1264,10 @@ func (m Model) renderActionsList(w int) []renderedLine {
 			text: rowText,
 			regions: []hitRegion{{
 				x0: 0, x1: w,
-				action: uiActionMsg{kind: actionToggleExpand, index: i, key: key},
+				action: uiActionMsg{kind: actionSelectItem, index: i, key: run.Key()},
 			}},
 		})
-
-		if isExp {
-			lines = append(lines, m.renderActionDetails(run, w)...)
-		}
 	}
-	return lines
-}
-
-func (m Model) renderActionDetails(run gh.WorkflowRun, w int) []renderedLine {
-	var lines []renderedLine
-	indent := "   "
-	avail := max(10, w-len(indent))
-
-	if run.DisplayTitle != "" {
-		lines = append(lines, renderedLine{
-			text: indent + styleMuted.Render(truncate(run.DisplayTitle, avail)),
-		})
-	}
-	meta := fmt.Sprintf("#%d • %s • %s", run.RunNumber, run.Event, run.Status)
-	if run.Conclusion != "" {
-		meta = fmt.Sprintf("#%d • %s • %s", run.RunNumber, run.Event, run.Conclusion)
-	}
-	lines = append(lines, renderedLine{
-		text: indent + styleMuted.Render(truncate(meta, avail)),
-	})
-
-	if !run.JobsLoaded {
-		lines = append(lines, renderedLine{
-			text: indent + throbberGlyph(m.spinnerFrame) + styleMuted.Render(" Loading jobs…"),
-		})
-	} else if len(run.Jobs) > 0 {
-		for _, job := range run.Jobs {
-			g := m.ciGlyph(job.AggregateStatus())
-			dur := formatDuration(job.StartedAt, job.CompletedAt)
-			nameMax := max(6, avail-4-runewidth.StringWidth(dur))
-			line := indent + " " + g + " " + styleText.Render(padRight(job.Name, nameMax)) + " " + styleMuted.Render(dur)
-			var regs []hitRegion
-			if job.HTMLURL != "" {
-				regs = append(regs, hitRegion{
-					x0: len(indent), x1: w,
-					action: uiActionMsg{kind: actionOpenURL, value: job.HTMLURL},
-				})
-			}
-			lines = append(lines, renderedLine{text: line, regions: regs})
-		}
-	}
-
-	btn := styleOpenBtn.Render("Open ↗")
-	btnW := lipgloss.Width(btn)
-	lines = append(lines, renderedLine{
-		text: indent + btn,
-		regions: []hitRegion{{
-			x0: len(indent), x1: len(indent) + btnW,
-			action: uiActionMsg{kind: actionOpenURL, value: run.HTMLURL},
-		}},
-	})
-
 	return lines
 }
 
@@ -1462,12 +1349,10 @@ func shortRepo(repo string) string {
 	return repo
 }
 
-// truncateStyled avoids overflowing a line when styled segments are joined.
 func truncateStyled(s string, maxW int) string {
 	if lipgloss.Width(s) <= maxW {
 		return s
 	}
-	// Fall back to plain truncation if styled string exceeds available width.
 	return styleMuted.Render(truncate(stripBasicANSI(s), maxW))
 }
 

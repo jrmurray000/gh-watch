@@ -42,7 +42,9 @@ var (
 	styleRed    = lipgloss.NewStyle().Foreground(colorRed)
 	styleAccent = lipgloss.NewStyle().Foreground(colorAccent)
 
-	styleColHeader = lipgloss.NewStyle().Foreground(colorMuted).Bold(true)
+	styleColHeader     = lipgloss.NewStyle().Foreground(colorMuted).Bold(true)
+	styleDetailSection = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+	styleBadgeWarn     = lipgloss.NewStyle().Foreground(colorRed).Bold(true)
 )
 
 const (
@@ -184,4 +186,58 @@ func formatDuration(start, end time.Time) string {
 		return fmt.Sprintf("%ds", secs)
 	}
 	return fmt.Sprintf("%dm%02ds", secs/60, secs%60)
+}
+
+// wrapText cleans and word-wraps markdown/plain text to fit within maxW terminal columns.
+func wrapText(s string, maxW int) []string {
+	if maxW <= 4 {
+		return nil
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+
+	rawLines := strings.Split(s, "\n")
+	var out []string
+	prevBlank := false
+	for _, raw := range rawLines {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			if !prevBlank && len(out) > 0 {
+				out = append(out, "")
+				prevBlank = true
+			}
+			continue
+		}
+		// Skip HTML comment lines commonly found in PR templates.
+		if strings.HasPrefix(trimmed, "<!--") && strings.HasSuffix(trimmed, "-->") {
+			continue
+		}
+		prevBlank = false
+
+		words := strings.Fields(trimmed)
+		if len(words) == 0 {
+			continue
+		}
+		cur := words[0]
+		if runewidth.StringWidth(cur) > maxW {
+			cur = truncate(cur, maxW)
+		}
+		for _, word := range words[1:] {
+			w := word
+			if runewidth.StringWidth(w) > maxW {
+				w = truncate(w, maxW)
+			}
+			if runewidth.StringWidth(cur)+1+runewidth.StringWidth(w) <= maxW {
+				cur += " " + w
+			} else {
+				out = append(out, cur)
+				cur = w
+			}
+		}
+		out = append(out, cur)
+	}
+	return out
 }

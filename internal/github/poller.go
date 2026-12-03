@@ -110,8 +110,8 @@ func (c *Client) FetchIssues(ctx context.Context, query string) ([]Issue, RateLi
 }
 
 // FetchActions fetches workflow runs across one or more target repos, merges them
-// by most recently updated, and loads jobs for any expanded run keys.
-func (c *Client) FetchActions(ctx context.Context, repos []string, expandedKeys map[string]bool) ([]WorkflowRun, RateLimit, error) {
+// by most recently updated, and loads jobs+steps for the selected run (or the first run).
+func (c *Client) FetchActions(ctx context.Context, repos []string, selectedKey string) ([]WorkflowRun, RateLimit, error) {
 	if len(repos) == 0 {
 		return nil, c.RateLimit(), nil
 	}
@@ -151,24 +151,24 @@ func (c *Client) FetchActions(ctx context.Context, repos []string, expandedKeys 
 		allRuns = allRuns[:30]
 	}
 
-	// Fetch jobs for any expanded workflow runs concurrently.
-	if len(expandedKeys) > 0 {
-		var jobWG sync.WaitGroup
+	// Fetch jobs+steps for the selected run (defaulting to the first run) so the detail pane is immediately populated.
+	targetIdx := -1
+	if selectedKey != "" {
 		for i := range allRuns {
-			if !expandedKeys[allRuns[i].Key()] {
-				continue
+			if allRuns[i].Key() == selectedKey {
+				targetIdx = i
+				break
 			}
-			idx := i
-			jobWG.Add(1)
-			go func() {
-				defer jobWG.Done()
-				if jobs, err := c.ListWorkflowJobs(ctx, allRuns[idx].Repo, allRuns[idx].ID); err == nil {
-					allRuns[idx].Jobs = jobs
-					allRuns[idx].JobsLoaded = true
-				}
-			}()
 		}
-		jobWG.Wait()
+	}
+	if targetIdx < 0 && len(allRuns) > 0 {
+		targetIdx = 0
+	}
+	if targetIdx >= 0 {
+		if jobs, err := c.ListWorkflowJobs(ctx, allRuns[targetIdx].Repo, allRuns[targetIdx].ID); err == nil {
+			allRuns[targetIdx].Jobs = jobs
+			allRuns[targetIdx].JobsLoaded = true
+		}
 	}
 
 	return allRuns, c.RateLimit(), nil

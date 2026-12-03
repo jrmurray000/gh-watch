@@ -70,6 +70,8 @@ type PullRequest struct {
 	Additions      int
 	Deletions      int
 	Comments       int
+	Body           string
+	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	Checks         []CheckRun
 	Reviews        []Review
@@ -146,14 +148,40 @@ type Issue struct {
 	State     string
 	Labels    []string
 	Assignees []string
+	Milestone string
 	Comments  int
+	Body      string
 	HTMLURL   string
+	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
 // Key uniquely identifies an issue across repos.
 func (i Issue) Key() string {
 	return i.Repo + "#" + itoa(i.Number)
+}
+
+// WorkflowStep represents a single step inside a GitHub Actions job.
+type WorkflowStep struct {
+	Number     int
+	Name       string
+	Status     string // queued, in_progress, completed
+	Conclusion string
+}
+
+// AggregateStatus converts step status/conclusion to CIStatus.
+func (s WorkflowStep) AggregateStatus() CIStatus {
+	if s.Status != "completed" {
+		return CIPending
+	}
+	switch s.Conclusion {
+	case "success", "neutral", "skipped":
+		return CISuccess
+	case "":
+		return CIPending
+	default:
+		return CIFailure
+	}
 }
 
 // WorkflowJob represents a single job inside a GitHub Actions workflow run.
@@ -165,6 +193,7 @@ type WorkflowJob struct {
 	HTMLURL     string
 	StartedAt   time.Time
 	CompletedAt time.Time
+	Steps       []WorkflowStep
 }
 
 // AggregateStatus converts job status/conclusion to CIStatus.
@@ -189,10 +218,13 @@ type WorkflowRun struct {
 	Name         string
 	DisplayTitle string
 	HeadBranch   string
+	HeadSHA      string
 	Event        string
+	Actor        string
 	Status       string // queued, in_progress, completed, waiting
 	Conclusion   string
 	RunNumber    int
+	RunAttempt   int
 	HTMLURL      string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time

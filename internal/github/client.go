@@ -181,13 +181,15 @@ func truncateErr(b []byte) string {
 
 type searchIssuesResponse struct {
 	Items []struct {
-		Number        int    `json:"number"`
-		Title         string `json:"title"`
-		State         string `json:"state"`
-		Draft         bool   `json:"draft"`
-		HTMLURL       string `json:"html_url"`
-		RepositoryURL string `json:"repository_url"`
-		Comments      int    `json:"comments"`
+		Number        int       `json:"number"`
+		Title         string    `json:"title"`
+		State         string    `json:"state"`
+		Draft         bool      `json:"draft"`
+		Body          string    `json:"body"`
+		HTMLURL       string    `json:"html_url"`
+		RepositoryURL string    `json:"repository_url"`
+		Comments      int       `json:"comments"`
+		CreatedAt     time.Time `json:"created_at"`
 		UpdatedAt     time.Time `json:"updated_at"`
 		User          struct {
 			Login string `json:"login"`
@@ -198,6 +200,9 @@ type searchIssuesResponse struct {
 		Assignees []struct {
 			Login string `json:"login"`
 		} `json:"assignees"`
+		Milestone *struct {
+			Title string `json:"title"`
+		} `json:"milestone"`
 	} `json:"items"`
 }
 
@@ -228,8 +233,10 @@ func (c *Client) SearchPRs(ctx context.Context, query string, perPage int) ([]Pu
 			Author:    it.User.Login,
 			State:     it.State,
 			Draft:     it.Draft,
+			Body:      it.Body,
 			HTMLURL:   it.HTMLURL,
 			Comments:  it.Comments,
+			CreatedAt: it.CreatedAt,
 			UpdatedAt: it.UpdatedAt,
 		})
 	}
@@ -264,6 +271,10 @@ func (c *Client) SearchIssues(ctx context.Context, query string, perPage int) ([
 		for _, a := range it.Assignees {
 			assignees = append(assignees, a.Login)
 		}
+		milestone := ""
+		if it.Milestone != nil {
+			milestone = it.Milestone.Title
+		}
 		issues = append(issues, Issue{
 			Repo:      RepoFromAPIURL(it.RepositoryURL),
 			Number:    it.Number,
@@ -272,8 +283,11 @@ func (c *Client) SearchIssues(ctx context.Context, query string, perPage int) ([
 			State:     it.State,
 			Labels:    labels,
 			Assignees: assignees,
+			Milestone: milestone,
 			Comments:  it.Comments,
+			Body:      it.Body,
 			HTMLURL:   it.HTMLURL,
+			CreatedAt: it.CreatedAt,
 			UpdatedAt: it.UpdatedAt,
 		})
 	}
@@ -458,13 +472,18 @@ type workflowRunsResponse struct {
 		Name         string    `json:"name"`
 		DisplayTitle string    `json:"display_title"`
 		HeadBranch   string    `json:"head_branch"`
+		HeadSHA      string    `json:"head_sha"`
 		Event        string    `json:"event"`
 		Status       string    `json:"status"`
 		Conclusion   string    `json:"conclusion"`
 		RunNumber    int       `json:"run_number"`
+		RunAttempt   int       `json:"run_attempt"`
 		HTMLURL      string    `json:"html_url"`
 		CreatedAt    time.Time `json:"created_at"`
 		UpdatedAt    time.Time `json:"updated_at"`
+		Actor        struct {
+			Login string `json:"login"`
+		} `json:"actor"`
 	} `json:"workflow_runs"`
 }
 
@@ -495,10 +514,13 @@ func (c *Client) ListWorkflowRuns(ctx context.Context, repo string, perPage int)
 			Name:         r.Name,
 			DisplayTitle: r.DisplayTitle,
 			HeadBranch:   r.HeadBranch,
+			HeadSHA:      r.HeadSHA,
 			Event:        r.Event,
+			Actor:        r.Actor.Login,
 			Status:       r.Status,
 			Conclusion:   r.Conclusion,
 			RunNumber:    r.RunNumber,
+			RunAttempt:   r.RunAttempt,
 			HTMLURL:      r.HTMLURL,
 			CreatedAt:    r.CreatedAt,
 			UpdatedAt:    r.UpdatedAt,
@@ -516,6 +538,12 @@ type workflowJobsResponse struct {
 		HTMLURL     string    `json:"html_url"`
 		StartedAt   time.Time `json:"started_at"`
 		CompletedAt time.Time `json:"completed_at"`
+		Steps       []struct {
+			Number     int    `json:"number"`
+			Name       string `json:"name"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+		} `json:"steps"`
 	} `json:"jobs"`
 }
 
@@ -534,6 +562,15 @@ func (c *Client) ListWorkflowJobs(ctx context.Context, repo string, runID int64)
 
 	jobs := make([]WorkflowJob, 0, len(raw.Jobs))
 	for _, j := range raw.Jobs {
+		steps := make([]WorkflowStep, 0, len(j.Steps))
+		for _, s := range j.Steps {
+			steps = append(steps, WorkflowStep{
+				Number:     s.Number,
+				Name:       s.Name,
+				Status:     s.Status,
+				Conclusion: s.Conclusion,
+			})
+		}
 		jobs = append(jobs, WorkflowJob{
 			ID:          j.ID,
 			Name:        j.Name,
@@ -542,6 +579,7 @@ func (c *Client) ListWorkflowJobs(ctx context.Context, repo string, runID int64)
 			HTMLURL:     j.HTMLURL,
 			StartedAt:   j.StartedAt,
 			CompletedAt: j.CompletedAt,
+			Steps:       steps,
 		})
 	}
 	return jobs, nil

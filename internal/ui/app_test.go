@@ -29,6 +29,9 @@ func newTestModel() Model {
 			Number:    101,
 			Title:     "Add ETag cache for fast live CI polling",
 			Author:    "alice",
+			HeadRef:   "feat/etag",
+			BaseRef:   "main",
+			Body:      "Caches ETag headers so 304 responses cost zero quota.",
 			HTMLURL:   "https://github.com/acme/app/pull/101",
 			UpdatedAt: time.Now().Add(-5 * time.Minute),
 			Enriched:  true,
@@ -51,10 +54,9 @@ func newTestModel() Model {
 	return m
 }
 
-func TestNarrowRenderWidthAndMultiExpand(t *testing.T) {
+func TestNarrowTopBottomMasterDetail(t *testing.T) {
 	m := newTestModel()
 
-	// Render initial view and check line widths don't exceed 40 cols.
 	v := m.View()
 	if v.MouseMode != tea.MouseModeCellMotion {
 		t.Fatalf("expected MouseModeCellMotion, got %v", v.MouseMode)
@@ -74,30 +76,11 @@ func TestNarrowRenderWidthAndMultiExpand(t *testing.T) {
 		t.Fatalf("expected column header order %s < %s < Title on row 3, got %q", iconHeaderReview, iconHeaderChecks, lines[3])
 	}
 
-	// Click row 4 (first PR: header=0, filter=1, divider=2, colHeader=3, PR#101=4)
-	cmd := v.OnMouse(tea.MouseClickMsg{X: 5, Y: 4, Button: tea.MouseLeft})
-	if cmd == nil {
-		t.Fatalf("expected click on PR #101 row to return a cmd")
-	}
-	msg := cmd()
-	updated, _ := m.Update(msg)
-	m = updated.(Model)
-	if !m.expanded["acme/app#101"] {
-		t.Fatalf("expected PR #101 to be expanded")
-	}
-
-	// Now expand PR #102 as well — both should remain expanded simultaneously.
-	m, _ = m.toggleExpandByKey("acme/app#102")
-	if !m.expanded["acme/app#101"] || !m.expanded["acme/app#102"] {
-		t.Fatalf("expected both PR #101 and PR #102 to be expanded simultaneously, got %v", m.expanded)
-	}
-
-	// Verify [Open ↗] button is present and clickable in expanded view.
-	v2 := m.View()
+	// Detail pane should be visible below the master list with [Open ↗] for PR #101.
 	foundOpen := false
-	for y, line := range strings.Split(v2.Content, "\n") {
-		if strings.Contains(line, "Open ↗") {
-			c := v2.OnMouse(tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+	for y, line := range lines {
+		if idx := strings.Index(stripBasicANSI(line), "Open ↗"); idx >= 0 {
+			c := v.OnMouse(tea.MouseClickMsg{X: idx + 1, Y: y, Button: tea.MouseLeft})
 			if c != nil {
 				if act, ok := c().(uiActionMsg); ok && act.kind == actionOpenURL && act.value == "https://github.com/acme/app/pull/101" {
 					foundOpen = true
@@ -107,7 +90,110 @@ func TestNarrowRenderWidthAndMultiExpand(t *testing.T) {
 		}
 	}
 	if !foundOpen {
-		t.Fatalf("expected clickable [Open ↗] button for PR #101")
+		t.Fatalf("expected clickable [Open ↗] button for PR #101 in bottom detail pane")
+	}
+
+	// Clicking row 5 (PR #102: header=0, filter=1, div=2, colHdr=3, PR#101=4, PR#102=5) selects PR #102.
+	cmd := v.OnMouse(tea.MouseClickMsg{X: 5, Y: 5, Button: tea.MouseLeft})
+	if cmd == nil {
+		t.Fatalf("expected click on PR #102 row to return select cmd")
+	}
+	updated, _ := m.Update(cmd())
+	m = updated.(Model)
+	if m.selectedIdx[TabPRs] != 1 {
+		t.Fatalf("expected selectedIdx[TabPRs] = 1, got %d", m.selectedIdx[TabPRs])
+	}
+}
+
+func TestWideLeftRightMasterDetailAndWheelRouting(t *testing.T) {
+	m := newTestModel()
+	m.width = 100
+	m.height = 24
+
+	v := m.View()
+	lines := strings.Split(v.Content, "\n")
+	for idx, line := range lines {
+		if w := lipgloss.Width(line); w > m.width {
+			t.Errorf("wide line %d exceeds width %d (got %d): %q", idx, m.width, w, line)
+		}
+	}
+
+	// Verify vertical divider '│' appears in body rows.
+	if !strings.Contains(lines[4], "│") {
+		t.Fatalf("expected vertical split divider '│' at wide width, got %q", lines[4])
+	}
+
+	// Scroll wheel on left (master) vs right (detail) routes independently.
+	leftWheel := v.OnMouse(tea.MouseWheelMsg{X: 10, Y: 6, Button: tea.MouseWheelDown})
+	if leftWheel == nil {
+		t.Fatalf("expected wheel over master pane to return cmd")
+	}
+	if act, ok := leftWheel().(uiActionMsg); !ok || act.kind != actionScrollMaster {
+		t.Fatalf("expected actionScrollMaster over left pane, got %#v", leftWheel())
+	}
+
+	rightWheel := v.OnMouse(tea.MouseWheelMsg{X: 75, Y: 6, Button: tea.MouseWheelDown})
+	if rightWheel == nil {
+		t.Fatalf("expected wheel over detail pane to return cmd")
+	}
+	if act, ok := rightWheel().(uiActionMsg); !ok || act.kind != actionScrollDetail {
+		t.Fatalf("expected actionScrollDetail over right pane, got %#v", rightWheel())
+	}
+}
+
+func TestRichIssueAndActionsDetailPanes(t *testing.T) {
+	m := newTestModel()
+	m.width = 90
+	m.height = 28
+
+	// Issue detail should display body, labels, and milestone.
+	m.activeTab = TabIssues
+	m.issues = []gh.Issue{{
+		Repo:      "acme/app",
+		Number:    77,
+		Title:     "Support custom keybindings",
+		Author:    "carol",
+		State:     "open",
+		Labels:    []string{"enhancement", "ux"},
+		Milestone: "v1.1",
+		Body:      "Allow users to remap navigation keys in config.yml.",
+		HTMLURL:   "https://github.com/acme/app/issues/77",
+		UpdatedAt: time.Now().Add(-10 * time.Minute),
+	}}
+	iv := m.View()
+	if !strings.Contains(iv.Content, "v1.1") || !strings.Contains(iv.Content, "remap navigation keys") {
+		t.Fatalf("expected issue milestone and body in detail pane, got:\n%s", iv.Content)
+	}
+
+	// Actions detail should display failing job step name.
+	m.activeTab = TabActions
+	m.actions = []gh.WorkflowRun{{
+		ID:           999,
+		Repo:         "acme/app",
+		Name:         "CI",
+		DisplayTitle: "fix: flaky test",
+		HeadBranch:   "main",
+		Event:        "push",
+		Actor:        "alice",
+		Status:       "completed",
+		Conclusion:   "failure",
+		RunNumber:    55,
+		HTMLURL:      "https://github.com/acme/app/actions/runs/999",
+		JobsLoaded:   true,
+		Jobs: []gh.WorkflowJob{{
+			ID:         1,
+			Name:       "unit-tests",
+			Status:     "completed",
+			Conclusion: "failure",
+			Steps: []gh.WorkflowStep{
+				{Number: 1, Name: "Checkout", Status: "completed", Conclusion: "success"},
+				{Number: 2, Name: "Run go test", Status: "completed", Conclusion: "failure"},
+			},
+		}},
+	}}
+	av := m.View()
+	if !strings.Contains(av.Content, "Run go test") || !strings.Contains(av.Content, "unit-tests") {
+		t.Fatalf("expected failing job and step name in Actions detail pane, got:\n%s", av.Content)
 	}
 }
 
@@ -149,7 +235,6 @@ func TestCtrlCAndCtrlZWorkGlobally(t *testing.T) {
 	m := newTestModel()
 	m.filterActive = true
 
-	// Ctrl+C must quit even when filter input is focused.
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	if cmd == nil {
 		t.Fatalf("expected ctrl+c to return Quit cmd while filter is active")
@@ -158,7 +243,6 @@ func TestCtrlCAndCtrlZWorkGlobally(t *testing.T) {
 		t.Fatalf("expected tea.QuitMsg from ctrl+c, got %T", cmd())
 	}
 
-	// Ctrl+Z must suspend even when filter input is focused.
 	_, cmd = m.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 	if cmd == nil {
 		t.Fatalf("expected ctrl+z to return Suspend cmd")
