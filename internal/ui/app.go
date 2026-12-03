@@ -732,8 +732,8 @@ func (m Model) scheduleNextPoll(t Tab) tea.Cmd {
 }
 
 func spinnerTickCmd() tea.Cmd {
-	// 32 steps * 78ms = 2.496s (~2.5s full sinusoidal cycle).
-	return tea.Tick(78*time.Millisecond, func(time.Time) tea.Msg {
+	// 32 steps * 62.5ms = 2.0s full sinusoidal cycle.
+	return tea.Tick(62500*time.Microsecond, func(time.Time) tea.Msg {
 		return spinnerTickMsg{}
 	})
 }
