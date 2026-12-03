@@ -70,6 +70,7 @@ type PullRequest struct {
 	Additions      int
 	Deletions      int
 	Comments       int
+	ReviewComments int
 	Body           string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time

@@ -127,6 +127,14 @@ func TestWideLeftRightMasterDetailAndWheelRouting(t *testing.T) {
 		t.Fatalf("expected vertical divider near col ~29 for 30%% split on 100w, got col %d", sepCol)
 	}
 
+	// Verify mergeability card with Checks, Comments, and Approvals renders in PR detail pane.
+	if !strings.Contains(v30.Content, "Checks") || !strings.Contains(v30.Content, "Comments") || !strings.Contains(v30.Content, "Approvals") {
+		t.Fatalf("expected PR mergeability card with Checks/Comments/Approvals, got:\n%s", v30.Content)
+	}
+	if !strings.Contains(v30.Content, "Checks running") {
+		t.Fatalf("expected 'Checks running' mergeability status for in-progress PR #101, got:\n%s", v30.Content)
+	}
+
 	if !strings.Contains(lines[4], "│") {
 		t.Fatalf("expected vertical split divider '│' at wide width, got %q", lines[4])
 	}

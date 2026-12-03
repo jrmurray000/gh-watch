@@ -107,6 +107,10 @@ func (m Model) renderPRDetailPane(pr gh.PullRequest, w int) []renderedLine {
 		lines = append(lines, renderedLine{text: " " + styleMuted.Render(truncate(branch, avail))})
 	}
 
+	// Mergeability + Checks / Comments / Approvals summary card
+	lines = append(lines, renderedLine{text: ""})
+	lines = append(lines, m.renderPRMergeCard(pr, w)...)
+
 	// Reviews section
 	lines = append(lines, renderedLine{text: ""})
 	lines = append(lines, renderedLine{text: " " + styleDetailSection.Render("Reviews")})
@@ -181,6 +185,177 @@ func (m Model) renderPRDetailPane(pr gh.PullRequest, w int) []renderedLine {
 	}
 
 	return lines
+}
+
+// renderPRMergeCard renders a GitHub-style mergeability summary header and a 3-column
+// progress bar card for Checks, Comments, and Approvals.
+func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
+	// Need at least 26 cols for a clean 3-column bordered card.
+	innerW := w - 4 // " ╭" + innerW + "╮ "
+	if innerW < 23 {
+		statusGlyph, statusText := m.prMergeabilitySummary(pr)
+		return []renderedLine{{text: " " + statusGlyph + " " + truncateStyled(statusText, max(6, w-4))}}
+	}
+
+	// Distribute innerW across 3 columns separated by two "│" dividers.
+	colsTotal := innerW - 2
+	c1 := colsTotal / 3
+	c2 := colsTotal / 3
+	c3 := colsTotal - c1 - c2
+
+	bdr := styleDivider.Render
+
+	topBorder := " " + bdr("╭"+strings.Repeat("─", innerW)+"╮")
+	midBorder := " " + bdr("├"+strings.Repeat("─", c1)+"┬"+strings.Repeat("─", c2)+"┬"+strings.Repeat("─", c3)+"┤")
+	botBorder := " " + bdr("╰"+strings.Repeat("─", c1)+"┴"+strings.Repeat("─", c2)+"┴"+strings.Repeat("─", c3)+"╯")
+
+	// Mergeability summary line
+	statusGlyph, statusText := m.prMergeabilitySummary(pr)
+	summaryContent := " " + statusGlyph + " " + truncateStyled(statusText, max(4, innerW-4))
+	summaryLine := " " + bdr("│") + padStyledToWidth(summaryContent, innerW) + bdr("│")
+
+	// Column 1: Checks
+	passed, total, pending, failed := pr.CheckCounts()
+	checksCount := ""
+	if total > 0 {
+		checksCount = fmt.Sprintf("%d/%d", passed, total)
+	}
+	checksLbl := formatCardLabel("Checks", checksCount, c1)
+	checksBar := renderChecksBar(passed, pending, failed, total, max(2, c1-2))
+
+	// Column 2: Comments (issue comments + inline review comments)
+	totalComments := pr.Comments + pr.ReviewComments
+	commentsLbl := formatCardLabel("Comments", fmt.Sprintf("%d", totalComments), c2)
+	commentsBar := renderCommentsBar(totalComments, pr.ReviewState(), max(2, c2-2))
+
+	// Column 3: Approvals
+	approvals := 0
+	changesReq := 0
+	for _, r := range pr.Reviews {
+		switch r.State {
+		case "APPROVED":
+			approvals++
+		case "CHANGES_REQUESTED":
+			changesReq++
+		}
+	}
+	apprTitle := "Approvals"
+	if c3 < 11 {
+		apprTitle = "Appr"
+	}
+	apprLbl := formatCardLabel(apprTitle, fmt.Sprintf("%d", approvals), c3)
+	apprBar := renderApprovalsBar(approvals, changesReq, max(2, c3-2))
+
+	labelRow := " " + bdr("│") +
+		padStyledToWidth(checksLbl, c1) + bdr("│") +
+		padStyledToWidth(commentsLbl, c2) + bdr("│") +
+		padStyledToWidth(apprLbl, c3) + bdr("│")
+
+	barRow := " " + bdr("│") +
+		" " + checksBar + " " + bdr("│") +
+		" " + commentsBar + " " + bdr("│") +
+		" " + apprBar + " " + bdr("│")
+
+	return []renderedLine{
+		{text: topBorder},
+		{text: summaryLine},
+		{text: midBorder},
+		{text: labelRow},
+		{text: barRow},
+		{text: botBorder},
+	}
+}
+
+func (m Model) prMergeabilitySummary(pr gh.PullRequest) (string, string) {
+	if pr.Draft {
+		return styleMuted.Render("○"), styleMuted.Render("Draft pull request")
+	}
+	if pr.MergeableState == "dirty" {
+		return styleRed.Render("✗"), styleRed.Render("Merge conflicts")
+	}
+	if pr.ReviewState() == gh.ReviewChangesRequested {
+		return styleRed.Render("!"), styleRed.Render("Changes requested")
+	}
+	if pr.CIState() == gh.CIFailure || pr.MergeableState == "unstable" {
+		return styleRed.Render("✗"), styleRed.Render("Checks failing")
+	}
+	if pr.CIState() == gh.CIPending {
+		return throbberGlyph(m.spinnerFrame), styleYellow.Render("Checks running")
+	}
+	switch pr.MergeableState {
+	case "clean", "has_hooks":
+		return styleGreen.Render("✓"), styleBold.Render("Ready to merge")
+	case "behind":
+		return styleYellow.Render("○"), styleYellow.Render("Branch out of date")
+	case "blocked":
+		return styleYellow.Render("○"), styleYellow.Render("Merge blocked")
+	default:
+		if !pr.Enriched {
+			return throbberGlyph(m.spinnerFrame), styleMuted.Render("Checking mergeability…")
+		}
+		return styleGreen.Render("✓"), styleBold.Render("Ready to merge")
+	}
+}
+
+func formatCardLabel(title, count string, colW int) string {
+	avail := max(2, colW-2)
+	if count == "" || runewidth.StringWidth(title)+1+runewidth.StringWidth(count) > avail {
+		return " " + styleBold.Render(truncate(title, avail))
+	}
+	gap := avail - runewidth.StringWidth(title) - runewidth.StringWidth(count)
+	return " " + styleBold.Render(title) + strings.Repeat(" ", gap) + styleMuted.Render(count)
+}
+
+func renderChecksBar(passed, pending, failed, total, barW int) string {
+	if total <= 0 {
+		return styleDivider.Render(strings.Repeat("─", barW))
+	}
+	passW := (passed * barW) / total
+	failW := (failed * barW) / total
+	pendW := (pending * barW) / total
+	if passed > 0 && passW == 0 {
+		passW = 1
+	}
+	if failed > 0 && failW == 0 {
+		failW = 1
+	}
+	if pending > 0 && pendW == 0 {
+		pendW = 1
+	}
+	for passW+failW+pendW > barW {
+		if pendW > 0 {
+			pendW--
+		} else if passW > 0 {
+			passW--
+		} else if failW > 0 {
+			failW--
+		}
+	}
+	remW := max(0, barW-passW-failW-pendW)
+	return styleGreen.Render(strings.Repeat("━", passW)) +
+		styleYellow.Render(strings.Repeat("━", pendW)) +
+		styleRed.Render(strings.Repeat("━", failW)) +
+		styleDivider.Render(strings.Repeat("─", remW))
+}
+
+func renderCommentsBar(totalComments int, revState gh.ReviewStatus, barW int) string {
+	if totalComments == 0 || revState == gh.ReviewApproved {
+		return styleGreen.Render(strings.Repeat("━", barW))
+	}
+	if revState == gh.ReviewChangesRequested {
+		return styleYellow.Render(strings.Repeat("━", barW))
+	}
+	return styleAccent.Render(strings.Repeat("━", barW))
+}
+
+func renderApprovalsBar(approvals, changesReq, barW int) string {
+	if changesReq > 0 {
+		return styleRed.Render(strings.Repeat("━", barW))
+	}
+	if approvals > 0 {
+		return styleGreen.Render(strings.Repeat("━", barW))
+	}
+	return styleDivider.Render(strings.Repeat("─", barW))
 }
 
 func (m Model) renderIssueDetailPane(is gh.Issue, w int) []renderedLine {

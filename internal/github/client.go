@@ -299,6 +299,7 @@ type prDetailResponse struct {
 	MergeableState string `json:"mergeable_state"`
 	Additions      int    `json:"additions"`
 	Deletions      int    `json:"deletions"`
+	ReviewComments int    `json:"review_comments"`
 	Head           struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"`
@@ -328,6 +329,7 @@ func (c *Client) EnrichPR(ctx context.Context, pr PullRequest) (PullRequest, err
 	pr.MergeableState = det.MergeableState
 	pr.Additions = det.Additions
 	pr.Deletions = det.Deletions
+	pr.ReviewComments = det.ReviewComments
 	pr.HeadSHA = det.Head.SHA
 	pr.HeadRef = det.Head.Ref
 	pr.BaseRef = det.Base.Ref
