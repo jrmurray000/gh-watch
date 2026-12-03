@@ -4,8 +4,12 @@ A lightweight, mouse-friendly terminal UI for watching live **GitHub Pull Reques
 
 ## Features
 
-- **Mouse-first, keyboard-complete:** Left-click tabs, filter bar, presets, repo selector, rows, check links, and `[Open ↗]` buttons; scroll with mouse wheel. Designed for `herdr` (SGR cell mouse reporting, no right-click required).
-- **Multi-row expansion:** Click any PR, Issue, or Actions run to expand inline details (CI checks under PRs, reviews, jobs under Actions) — multiple rows can be expanded simultaneously.
+- **Mouse-first, keyboard-complete:** Left-click tabs, filter bar, presets, repo selector, list rows, check/job links, `[Open ↗]`, and `[Merge]`; scroll list and detail panes independently with the mouse wheel. Designed for `herdr` (SGR cell mouse reporting, no right-click required).
+- **Responsive master-detail layout:** Splits **top/bottom** in narrow sidebars (< 80 cols) and **left/right** when widened (≥ 80 cols), with configurable `--list-percent` / `--detail-percent`.
+- **Rich detail views:**
+  - **PRs:** GitHub-style mergeability summary card (`Checks` / `Comments` / `Approvals` bars + inline `Merge` button with confirmation when ready to merge), reviews, clickable check-runs, and PR description.
+  - **Issues:** State, labels, assignees, milestone, and wrapped issue description.
+  - **Actions:** Run metadata, clickable jobs with step counts, and step-level breakdown for active/failing jobs.
 - **Fast live polling without burning rate limits:** Uses GitHub's REST API with `ETag` / `If-None-Match` conditional caching (`304 Not Modified` costs 0 quota) and adaptive polling intervals (fast polling while CI/Actions are running, slower when idle, automatic backoff if quota gets low).
 - **Faceted search:** Driven by standard GitHub search qualifiers (`repo:owner/name is:open`, `author:@me`, `review-requested:@me`, etc.) with saved presets.
 - **Actions repo selector:** Automatically follows `repo:` in your filter, or shows a clickable repo picker on the Actions tab when viewing cross-repo queries.
@@ -30,14 +34,14 @@ gh watch
 To cut a new precompiled release:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 ## Usage
 
 ```bash
-gh-watch [flags]
-# or: gh watch [flags]
+gh watch [flags]
+# or standalone: gh-watch [flags]
 
 Flags:
   -q, --query string     Initial faceted search query (default: "repo:<cwd> is:open")
@@ -54,13 +58,14 @@ Flags:
 | Mouse | Keyboard | Action |
 | :--- | :--- | :--- |
 | Left-click tab | `1` / `2` / `3` / `Tab` | Switch between PRs, Issues, Actions |
-| Left-click row | `Enter` / `Space` | Toggle inline details (multiple rows allowed) |
-| Left-click `[Open ↗]` or check/job | `o` | Open in browser |
+| Left-click row | `j` / `k` / `↑` / `↓` | Select item (updates Detail pane) |
+| Scroll over list / detail | `J` / `K` / `PgUp` / `PgDn` | Scroll list or detail pane independently |
+| Left-click `[Open ↗]` or check/job | `Enter` / `o` | Open in browser |
+| Left-click `[Merge]` → `[Confirm?]` | `Esc` to cancel | Merge a Ready-to-merge PR |
 | Left-click filter bar | `/` | Edit faceted search query (`Enter` apply, `Esc` cancel) |
 | Left-click `[▾]` | `p` | Open saved filter presets |
-| Left-click `↻` / sync indicator | `r` | Manual refresh |
-| Scroll wheel | `j` / `k` / `↑` / `↓` | Scroll / navigate |
-| — | `q` / `Ctrl+c` | Quit |
+| Left-click `↻ Xs ago` in footer | `r` | Manual refresh |
+| — | `q` / `Ctrl+c` / `Ctrl+z` | Quit or suspend |
 
 ### Optional Config (`~/.config/gh-watch/config.yml`)
 
@@ -68,6 +73,7 @@ Flags:
 default_tab: prs
 fast_interval_seconds: 8
 interval_seconds: 30
+list_percent: 50
 presets:
   - name: Repo Open
     query: "repo:{{current}} is:open"
@@ -76,3 +82,7 @@ presets:
   - name: Review Queue
     query: "is:open review-requested:@me"
 ```
+
+## License
+
+[MIT](LICENSE)
