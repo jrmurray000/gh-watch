@@ -187,7 +187,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case spinnerTickMsg:
 		if m.needsSpinner() {
-			m.spinnerFrame = (m.spinnerFrame + 1) % len(spinnerFrames)
+			m.spinnerFrame = (m.spinnerFrame + 1) % throbberSteps
 			m.spinnerOn = true
 			return m, spinnerTickCmd()
 		}
@@ -732,7 +732,7 @@ func (m Model) scheduleNextPoll(t Tab) tea.Cmd {
 }
 
 func spinnerTickCmd() tea.Cmd {
-	return tea.Tick(240*time.Millisecond, func(time.Time) tea.Msg {
+	return tea.Tick(110*time.Millisecond, func(time.Time) tea.Msg {
 		return spinnerTickMsg{}
 	})
 }
@@ -1022,7 +1022,7 @@ func (m Model) renderPRList(w int) []renderedLine {
 	if len(m.prs) == 0 {
 		msg := "No pull requests match filter."
 		if m.loadingPRs {
-			msg = spinnerFrames[m.spinnerFrame] + " Loading pull requests…"
+			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading pull requests…", w-3))}}
 		}
 		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
 	}
@@ -1178,7 +1178,7 @@ func (m Model) renderIssueList(w int) []renderedLine {
 	if len(m.issues) == 0 {
 		msg := "No issues match filter."
 		if m.loadingIssues {
-			msg = spinnerFrames[m.spinnerFrame] + " Loading issues…"
+			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading issues…", w-3))}}
 		}
 		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
 	}
@@ -1277,7 +1277,7 @@ func (m Model) renderActionsList(w int) []renderedLine {
 	if len(m.actions) == 0 {
 		msg := "No workflow runs found."
 		if m.loadingActions {
-			msg = spinnerFrames[m.spinnerFrame] + " Loading workflow runs…"
+			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading workflow runs…", w-3))}}
 		}
 		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
 	}
@@ -1351,7 +1351,7 @@ func (m Model) renderActionDetails(run gh.WorkflowRun, w int) []renderedLine {
 
 	if !run.JobsLoaded {
 		lines = append(lines, renderedLine{
-			text: indent + styleMuted.Render(spinnerFrames[m.spinnerFrame]+" Loading jobs…"),
+			text: indent + throbberGlyph(m.spinnerFrame) + styleMuted.Render(" Loading jobs…"),
 		})
 	} else if len(run.Jobs) > 0 {
 		for _, job := range run.Jobs {
@@ -1428,7 +1428,7 @@ func (m Model) prCIGlyph(pr gh.PullRequest) string {
 func (m Model) ciGlyph(st gh.CIStatus) string {
 	switch st {
 	case gh.CIPending:
-		return styleYellow.Render(spinnerFrames[m.spinnerFrame])
+		return throbberGlyph(m.spinnerFrame)
 	case gh.CISuccess:
 		return styleGreen.Render("✓")
 	case gh.CIFailure:

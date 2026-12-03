@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -72,7 +73,35 @@ func padLeftStyled(s string, w int) string {
 	return strings.Repeat(" ", w-sw) + s
 }
 
-var spinnerFrames = []string{"·", "•", "●", "◉", "●", "•"}
+const throbberSteps = 16
+
+var throbberStyles []lipgloss.Style
+
+func init() {
+	// Precompute a smooth sinusoidal brightness ramp between dim muted amber
+	// (#4a412c) and bright warm amber (#f5ca6c) for a subtle breathing throbber.
+	const (
+		r0, g0, b0 = 0x4a, 0x41, 0x2c
+		r1, g1, b1 = 0xf5, 0xca, 0x6c
+	)
+	throbberStyles = make([]lipgloss.Style, throbberSteps)
+	for i := 0; i < throbberSteps; i++ {
+		t := (1.0 - math.Cos(2*math.Pi*float64(i)/float64(throbberSteps))) / 2.0
+		r := int(math.Round(r0 + (r1-r0)*t))
+		g := int(math.Round(g0 + (g1-g0)*t))
+		b := int(math.Round(b0 + (b1-b0)*t))
+		hex := fmt.Sprintf("#%02x%02x%02x", r, g, b)
+		throbberStyles[i] = lipgloss.NewStyle().Foreground(lipgloss.Color(hex))
+	}
+}
+
+func throbberGlyph(frame int) string {
+	idx := frame % len(throbberStyles)
+	if idx < 0 {
+		idx += len(throbberStyles)
+	}
+	return throbberStyles[idx].Render("●")
+}
 
 // truncate cuts s to at most maxW terminal display columns, appending "…" if truncated.
 func truncate(s string, maxW int) string {
