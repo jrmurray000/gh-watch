@@ -35,7 +35,8 @@ Flags:
   -t, --tab string       Initial tab: prs | issues | actions (default: "prs")
       --fast-interval    Poll interval in seconds while CI/Actions are active (default: 8)
       --interval         Standard poll interval in seconds (default: 30)
-      --split            Master pane split percentage, 20-80 (default: 50)
+      --list-percent     Percentage of space for the list pane, 20-80 (default: 50)
+      --detail-percent   Percentage of space for the detail pane, 20-80 (default: 50)
 ```
 
 ### Controls

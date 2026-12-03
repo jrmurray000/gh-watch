@@ -21,7 +21,7 @@ type Config struct {
 	DefaultTab          string   `yaml:"default_tab"`
 	FastIntervalSeconds int      `yaml:"fast_interval_seconds"`
 	IntervalSeconds     int      `yaml:"interval_seconds"`
-	SplitPercent        int      `yaml:"split_percent"`
+	ListPercent         int      `yaml:"list_percent"`
 	Presets             []Preset `yaml:"presets"`
 }
 
@@ -31,7 +31,7 @@ func Default() Config {
 		DefaultTab:          "prs",
 		FastIntervalSeconds: 8,
 		IntervalSeconds:     30,
-		SplitPercent:        50,
+		ListPercent:         50,
 		Presets: []Preset{
 			{Name: "Repo Open", Query: "repo:{{current}} is:open"},
 			{Name: "My Open", Query: "is:open author:@me"},
@@ -69,8 +69,8 @@ func Load() Config {
 	if fileCfg.IntervalSeconds > 0 {
 		cfg.IntervalSeconds = fileCfg.IntervalSeconds
 	}
-	if fileCfg.SplitPercent > 0 {
-		cfg.SplitPercent = fileCfg.SplitPercent
+	if fileCfg.ListPercent > 0 {
+		cfg.ListPercent = fileCfg.ListPercent
 	}
 	if len(fileCfg.Presets) > 0 {
 		cfg.Presets = fileCfg.Presets
@@ -105,18 +105,18 @@ func (c Config) Interval() time.Duration {
 	return time.Duration(c.IntervalSeconds) * time.Second
 }
 
-// Split returns the master pane split percentage clamped to [20, 80].
-func (c Config) Split() int {
-	if c.SplitPercent <= 0 {
+// ListPct returns the list (master) pane percentage clamped to [20, 80].
+func (c Config) ListPct() int {
+	if c.ListPercent <= 0 {
 		return 50
 	}
-	if c.SplitPercent < 20 {
+	if c.ListPercent < 20 {
 		return 20
 	}
-	if c.SplitPercent > 80 {
+	if c.ListPercent > 80 {
 		return 80
 	}
-	return c.SplitPercent
+	return c.ListPercent
 }
 
 // ExpandPreset replaces {{current}} with the detected repository (owner/name).

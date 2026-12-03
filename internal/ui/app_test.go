@@ -118,8 +118,8 @@ func TestWideLeftRightMasterDetailAndWheelRouting(t *testing.T) {
 		}
 	}
 
-	// Verify vertical divider '│' appears in body rows and respects configured SplitPercent.
-	m.cfg.SplitPercent = 30
+	// Verify vertical divider '│' appears in body rows and respects configured ListPercent.
+	m.cfg.ListPercent = 30
 	v30 := m.View()
 	lines30 := strings.Split(v30.Content, "\n")
 	sepCol := strings.Index(stripBasicANSI(lines30[4]), "│")

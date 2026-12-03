@@ -23,7 +23,8 @@ func main() {
 		tabFlag          string
 		fastIntervalSecs int
 		intervalSecs     int
-		splitPercent     int
+		listPercent      int
+		detailPercent    int
 	)
 
 	flag.StringVar(&queryFlag, "query", "", "Initial GitHub faceted search query (e.g. 'repo:owner/name is:open')")
@@ -34,7 +35,8 @@ func main() {
 	flag.StringVar(&tabFlag, "t", cfg.DefaultTab, "Initial tab (shorthand)")
 	flag.IntVar(&fastIntervalSecs, "fast-interval", cfg.FastIntervalSeconds, "Poll interval in seconds while CI/Actions are active")
 	flag.IntVar(&intervalSecs, "interval", cfg.IntervalSeconds, "Standard poll interval in seconds")
-	flag.IntVar(&splitPercent, "split", cfg.SplitPercent, "Master pane split percentage (20-80)")
+	flag.IntVar(&listPercent, "list-percent", 0, "Percentage of space for the list pane (20-80, default: 50)")
+	flag.IntVar(&detailPercent, "detail-percent", 0, "Percentage of space for the detail pane (20-80, default: 50)")
 	flag.Parse()
 
 	if fastIntervalSecs > 0 {
@@ -43,8 +45,11 @@ func main() {
 	if intervalSecs > 0 {
 		cfg.IntervalSeconds = intervalSecs
 	}
-	if splitPercent > 0 {
-		cfg.SplitPercent = splitPercent
+	if detailPercent > 0 {
+		cfg.ListPercent = 100 - detailPercent
+	}
+	if listPercent > 0 {
+		cfg.ListPercent = listPercent
 	}
 
 	currentRepo := detectCurrentRepo()

@@ -828,7 +828,7 @@ func (m Model) View() tea.View {
 
 	var detailRect paneRect
 
-	splitPct := m.cfg.Split()
+	splitPct := m.cfg.ListPct()
 	if w >= wideSplitThreshold {
 		// Left / Right Master-Detail split
 		masterW := max(24, (w-1)*splitPct/100)
