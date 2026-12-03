@@ -313,6 +313,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
 
+	// Always allow immediate quit or suspend regardless of focus/modal state.
+	switch k {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "ctrl+z":
+		return m, tea.Suspend
+	}
+
 	if m.filterActive {
 		switch k {
 		case "enter":
@@ -336,7 +344,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch k {
-	case "q", "ctrl+c":
+	case "q":
 		return m, tea.Quit
 	case "esc":
 		m.presetMenuOpen = false

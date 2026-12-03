@@ -141,3 +141,26 @@ func TestFooterRelativeTimeAndClickRefresh(t *testing.T) {
 		t.Fatalf("expected actionRefresh on footer click, got %#v", cmd())
 	}
 }
+
+func TestCtrlCAndCtrlZWorkGlobally(t *testing.T) {
+	m := newTestModel()
+	m.filterActive = true
+
+	// Ctrl+C must quit even when filter input is focused.
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if cmd == nil {
+		t.Fatalf("expected ctrl+c to return Quit cmd while filter is active")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatalf("expected tea.QuitMsg from ctrl+c, got %T", cmd())
+	}
+
+	// Ctrl+Z must suspend even when filter input is focused.
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
+	if cmd == nil {
+		t.Fatalf("expected ctrl+z to return Suspend cmd")
+	}
+	if _, ok := cmd().(tea.SuspendMsg); !ok {
+		t.Fatalf("expected tea.SuspendMsg from ctrl+z, got %T", cmd())
+	}
+}
