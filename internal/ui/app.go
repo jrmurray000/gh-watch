@@ -132,6 +132,7 @@ type Model struct {
 
 	mergeArmedKey string
 	mergingKey    string
+	mergedKeys    map[string]bool
 	statusNotice  string
 
 	pollGen      map[Tab]int
@@ -158,6 +159,7 @@ func NewModel(opts Options) Model {
 		filterInput: ti,
 		selectedIdx: map[Tab]int{TabPRs: 0, TabIssues: 0, TabActions: 0},
 		scrollOff:   map[Tab]int{TabPRs: 0, TabIssues: 0, TabActions: 0},
+		mergedKeys:  make(map[string]bool),
 		pollGen:     map[Tab]int{TabPRs: 1, TabIssues: 1, TabActions: 1},
 		rateLimit:   opts.Client.RateLimit(),
 	}
@@ -217,7 +219,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.lastErr = msg.err.Error()
 		} else if msg.query == m.query {
-			m.prs = msg.prs
+			if m.queryIsOpenOnly() && len(m.mergedKeys) > 0 {
+				filtered := make([]gh.PullRequest, 0, len(msg.prs))
+				for _, p := range msg.prs {
+					if !m.mergedKeys[p.Key()] {
+						filtered = append(filtered, p)
+					}
+				}
+				m.prs = filtered
+			} else {
+				m.prs = msg.prs
+			}
 			m.lastSync = time.Now()
 			m.lastErr = ""
 			m.clampSelection(TabPRs)
@@ -308,7 +320,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.lastErr = ""
+		m.mergedKeys[msg.prKey] = true
 		m.statusNotice = fmt.Sprintf("✓ Merged #%d", msg.number)
+		if m.queryIsOpenOnly() {
+			filtered := make([]gh.PullRequest, 0, len(m.prs))
+			for _, p := range m.prs {
+				if p.Key() != msg.prKey {
+					filtered = append(filtered, p)
+				}
+			}
+			m.prs = filtered
+			m.clampSelection(TabPRs)
+		}
 		m.loadingPRs = true
 		m.loadingActions = true
 		return m, m.batchWithSpinner(tea.Batch(m.fetchPRsCmd(), m.fetchActionsCmd()))
@@ -731,6 +754,11 @@ func (m *Model) ensureDefaultSelectedRepo() {
 			m.selectedRepo = cands[0]
 		}
 	}
+}
+
+func (m Model) queryIsOpenOnly() bool {
+	low := strings.ToLower(m.query)
+	return strings.Contains(low, "is:open") && !strings.Contains(low, "is:closed") && !strings.Contains(low, "is:merged")
 }
 
 func (m Model) needsSpinner() bool {

@@ -314,6 +314,12 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 }
 
 func (m Model) prMergeabilitySummary(pr gh.PullRequest) (string, string, bool) {
+	if m.mergedKeys[pr.Key()] {
+		return styleGreen.Render("✓"), styleGreen.Render("Merged"), false
+	}
+	if strings.EqualFold(pr.State, "closed") {
+		return styleMuted.Render("✓"), styleMuted.Render("Closed"), false
+	}
 	if pr.Draft {
 		return styleMuted.Render("○"), styleMuted.Render("Draft pull request"), false
 	}

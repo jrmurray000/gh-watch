@@ -325,6 +325,25 @@ func TestMergeButtonOnlyOnReadyPRAndConfirmFlow(t *testing.T) {
 	if m.mergeArmedKey != "" {
 		t.Fatalf("expected Esc to clear mergeArmedKey, got %q", m.mergeArmedKey)
 	}
+
+	// After prMergedMsg, PR #102 is immediately removed from is:open list and stays filtered even if search lags.
+	updated, _ = m.Update(prMergedMsg{prKey: "acme/app#102", number: 102})
+	m = updated.(Model)
+	if len(m.prs) != 1 || m.prs[0].Number != 101 {
+		t.Fatalf("expected PR #102 to be removed immediately after merge, got %+v", m.prs)
+	}
+	// Simulate stale GitHub search response still returning PR #102.
+	updated, _ = m.Update(prsLoadedMsg{
+		query: m.query,
+		prs: []gh.PullRequest{
+			m.prs[0],
+			{Repo: "acme/app", Number: 102, Title: "Stale merged PR", MergeableState: "clean", Enriched: true},
+		},
+	})
+	m = updated.(Model)
+	if len(m.prs) != 1 {
+		t.Fatalf("expected stale merged PR #102 to remain filtered out, got %d PRs", len(m.prs))
+	}
 }
 
 func TestScrollClampsAtBottomWithoutOvershoot(t *testing.T) {
