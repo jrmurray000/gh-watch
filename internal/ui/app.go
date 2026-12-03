@@ -828,9 +828,13 @@ func (m Model) View() tea.View {
 
 	var detailRect paneRect
 
+	splitPct := m.cfg.Split()
 	if w >= wideSplitThreshold {
 		// Left / Right Master-Detail split
-		masterW := max(36, (w-1)*48/100)
+		masterW := max(24, (w-1)*splitPct/100)
+		if w-1-masterW < 20 {
+			masterW = w - 1 - 20
+		}
 		detailW := w - 1 - masterW
 		detailRect = paneRect{x0: masterW + 1, y0: bodyTopY, x1: w, y1: bodyTopY + bodyHeight}
 
@@ -856,7 +860,10 @@ func (m Model) View() tea.View {
 		}
 	} else {
 		// Top / Bottom Master-Detail split
-		masterH := max(3, bodyHeight/2)
+		masterH := max(3, (bodyHeight-1)*splitPct/100)
+		if bodyHeight-1-masterH < 2 {
+			masterH = max(3, bodyHeight-3)
+		}
 		detailH := max(2, bodyHeight-masterH-1)
 		detailTopY := bodyTopY + masterH + 1
 		detailRect = paneRect{x0: 0, y0: detailTopY, x1: w, y1: detailTopY + detailH}
