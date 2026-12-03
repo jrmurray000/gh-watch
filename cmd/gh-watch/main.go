@@ -45,12 +45,12 @@ func main() {
 	if intervalSecs > 0 {
 		cfg.IntervalSeconds = intervalSecs
 	}
-	if detailPercent > 0 {
-		cfg.ListPercent = 100 - detailPercent
+	resolvedPct, err := resolveListPercent(cfg.ListPercent, listPercent, detailPercent)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gh-watch: %v\n", err)
+		os.Exit(2)
 	}
-	if listPercent > 0 {
-		cfg.ListPercent = listPercent
-	}
+	cfg.ListPercent = resolvedPct
 
 	currentRepo := detectCurrentRepo()
 	if repoFlag != "" {
@@ -87,6 +87,25 @@ func main() {
 		fmt.Fprintf(os.Stderr, "gh-watch: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func resolveListPercent(defaultPct, listPct, detailPct int) (int, error) {
+	if listPct < 0 || detailPct < 0 {
+		return 0, fmt.Errorf("--list-percent and --detail-percent must be positive")
+	}
+	if listPct > 0 && detailPct > 0 {
+		if listPct+detailPct != 100 {
+			return 0, fmt.Errorf("--list-percent (%d) and --detail-percent (%d) must sum to 100 (or set only one)", listPct, detailPct)
+		}
+		return listPct, nil
+	}
+	if listPct > 0 {
+		return listPct, nil
+	}
+	if detailPct > 0 {
+		return 100 - detailPct, nil
+	}
+	return defaultPct, nil
 }
 
 func detectCurrentRepo() string {
