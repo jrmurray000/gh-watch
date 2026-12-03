@@ -119,3 +119,25 @@ func TestActionsRepoSelectorWhenNoRepoInQuery(t *testing.T) {
 		t.Fatalf("expected Repo selector when query has no repo: qualifier, got:\n%s", v.Content)
 	}
 }
+
+func TestFooterRelativeTimeAndClickRefresh(t *testing.T) {
+	m := newTestModel()
+	m.lastSync = time.Now().Add(-12 * time.Second)
+
+	v := m.View()
+	lines := strings.Split(v.Content, "\n")
+	if strings.Contains(lines[0], "sync") {
+		t.Fatalf("expected no sync indicator in header, got %q", lines[0])
+	}
+	footerY := len(lines) - 1
+	if !strings.Contains(lines[footerY], "ago") {
+		t.Fatalf("expected relative 'ago' label in footer, got %q", lines[footerY])
+	}
+	cmd := v.OnMouse(tea.MouseClickMsg{X: 3, Y: footerY, Button: tea.MouseLeft})
+	if cmd == nil {
+		t.Fatalf("expected click on footer sync label to trigger refresh")
+	}
+	if act, ok := cmd().(uiActionMsg); !ok || act.kind != actionRefresh {
+		t.Fatalf("expected actionRefresh on footer click, got %#v", cmd())
+	}
+}

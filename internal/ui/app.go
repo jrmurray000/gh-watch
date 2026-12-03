@@ -83,6 +83,8 @@ type pollTickMsg struct {
 
 type spinnerTickMsg struct{}
 
+type clockTickMsg struct{}
+
 type browserErrMsg struct{ err error }
 
 // Model is the root Bubble Tea v2 model for gh-watch.
@@ -164,6 +166,7 @@ func (m Model) Init() tea.Cmd {
 		m.fetchIssuesCmd(),
 		m.fetchActionsCmd(),
 		spinnerTickCmd(),
+		clockTickCmd(),
 	)
 }
 
@@ -190,6 +193,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.spinnerOn = false
 		return m, nil
+
+	case clockTickMsg:
+		return m, clockTickCmd()
 
 	case tea.MouseWheelMsg:
 		if msg.Button == tea.MouseWheelUp {
@@ -723,6 +729,12 @@ func spinnerTickCmd() tea.Cmd {
 	})
 }
 
+func clockTickCmd() tea.Cmd {
+	return tea.Tick(time.Second, func(time.Time) tea.Msg {
+		return clockTickMsg{}
+	})
+}
+
 func openBrowserCmd(u string) tea.Cmd {
 	return func() tea.Msg {
 		b := browser.New("", os.Stdout, os.Stderr)
@@ -889,29 +901,6 @@ func (m Model) renderHeader(w int) (string, []hitRegion) {
 			b.WriteByte(' ')
 			x++
 		}
-	}
-
-	// Right-aligned live indicator / spinner (clickable to refresh)
-	var rightStr string
-	if m.loadingPRs || m.loadingIssues || m.loadingActions {
-		rightStr = styleYellow.Render(spinnerFrames[m.spinnerFrame] + " sync")
-	} else if !m.lastSync.IsZero() {
-		dot := styleGreen.Render("●")
-		if gh.HasActivePRChecks(m.prs) || gh.HasActiveWorkflowRuns(m.actions) {
-			dot = styleYellow.Render(spinnerFrames[m.spinnerFrame])
-		}
-		rightStr = dot + " " + styleMuted.Render(formatAge(m.lastSync))
-	}
-
-	rw := lipgloss.Width(rightStr)
-	if rw > 0 && x+1+rw <= w {
-		pad := w - x - rw
-		b.WriteString(strings.Repeat(" ", pad))
-		regs = append(regs, hitRegion{
-			x0: w - rw, x1: w,
-			action: uiActionMsg{kind: actionRefresh},
-		})
-		b.WriteString(rightStr)
 	}
 
 	return b.String(), regs
@@ -1372,9 +1361,9 @@ func (m Model) renderFooter(w int) (string, []hitRegion) {
 		return errText, []hitRegion{{x0: 0, x1: w, action: uiActionMsg{kind: actionRefresh}}}
 	}
 
-	syncStr := "↻ sync"
+	syncStr := "↻ syncing"
 	if !m.lastSync.IsZero() {
-		syncStr = "↻ " + m.lastSync.Format("15:04:05")
+		syncStr = "↻ " + formatAge(m.lastSync) + " ago"
 	}
 
 	quota := fmt.Sprintf("API %d", m.rateLimit.CoreRemaining)
