@@ -732,7 +732,7 @@ func (m Model) scheduleNextPoll(t Tab) tea.Cmd {
 }
 
 func spinnerTickCmd() tea.Cmd {
-	return tea.Tick(180*time.Millisecond, func(time.Time) tea.Msg {
+	return tea.Tick(240*time.Millisecond, func(time.Time) tea.Msg {
 		return spinnerTickMsg{}
 	})
 }

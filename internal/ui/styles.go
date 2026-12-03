@@ -72,7 +72,7 @@ func padLeftStyled(s string, w int) string {
 	return strings.Repeat(" ", w-sw) + s
 }
 
-var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+var spinnerFrames = []string{"·", "•", "●", "◉", "●", "•"}
 
 // truncate cuts s to at most maxW terminal display columns, appending "…" if truncated.
 func truncate(s string, maxW int) string {
