@@ -66,9 +66,12 @@ func TestNarrowRenderWidthAndMultiExpand(t *testing.T) {
 		}
 	}
 
-	// Row 3 is the pinned column header with gh-dash Review and Checks icons.
-	if !strings.Contains(lines[3], "Title") || !strings.Contains(lines[3], iconHeaderReview) || !strings.Contains(lines[3], iconHeaderChecks) {
-		t.Fatalf("expected column header with Title, %s, and %s on row 3, got %q", iconHeaderReview, iconHeaderChecks, lines[3])
+	// Row 3 is the pinned column header with gh-dash Review and Checks icons on the left of Title.
+	revIdx := strings.Index(lines[3], iconHeaderReview)
+	ciIdx := strings.Index(lines[3], iconHeaderChecks)
+	titleIdx := strings.Index(lines[3], "Title")
+	if revIdx < 0 || ciIdx < 0 || titleIdx < 0 || !(revIdx < ciIdx && ciIdx < titleIdx) {
+		t.Fatalf("expected column header order %s < %s < Title on row 3, got %q", iconHeaderReview, iconHeaderChecks, lines[3])
 	}
 
 	// Click row 4 (first PR: header=0, filter=1, divider=2, colHeader=3, PR#101=4)

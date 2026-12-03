@@ -48,6 +48,7 @@ const (
 	// Column header icons matching dlvhdr/gh-dash.
 	iconHeaderReview  = "󰯢"
 	iconHeaderChecks  = ""
+	iconHeaderIssue   = ""
 	iconHeaderUpdated = "󱦻"
 )
 

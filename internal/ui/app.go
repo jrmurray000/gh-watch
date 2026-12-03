@@ -960,34 +960,45 @@ func (m Model) renderRepoSelector(w int) (string, []hitRegion) {
 
 func (m Model) renderColumnHeader(w int) string {
 	const (
-		revColW = 3
-		ciColW  = 3
-		ageColW = 5
-		durColW = 6
+		revColW   = 3
+		ciColW    = 3
+		stateColW = 3
+		ageColW   = 5
+		durColW   = 6
 	)
 	switch m.activeTab {
 	case TabPRs:
 		showAge := w >= 52
-		rightW := revColW + ciColW
+		rightW := 0
 		if showAge {
-			rightW += ageColW
+			rightW = ageColW
 		}
-		titleW := max(6, w-1-rightW)
-		line := " " + styleColHeader.Render(padRight("Title", titleW)) +
+		leftW := 1 + revColW + ciColW + 1
+		titleW := max(6, w-leftW-rightW)
+		line := " " +
 			padCenterStyled(styleColHeader.Render(iconHeaderReview), revColW) +
-			padCenterStyled(styleColHeader.Render(iconHeaderChecks), ciColW)
+			padCenterStyled(styleColHeader.Render(iconHeaderChecks), ciColW) +
+			" " +
+			styleColHeader.Render(padRight("Title", titleW))
 		if showAge {
 			line += padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", ageColW)
 		}
 		return line
 	case TabIssues:
-		titleW := max(6, w-1-ageColW)
-		return " " + styleColHeader.Render(padRight("Title", titleW)) +
+		leftW := 1 + stateColW + 1
+		titleW := max(6, w-leftW-ageColW)
+		return " " +
+			padCenterStyled(styleColHeader.Render(iconHeaderIssue), stateColW) +
+			" " +
+			styleColHeader.Render(padRight("Title", titleW)) +
 			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", ageColW)
 	case TabActions:
-		titleW := max(6, w-1-ciColW-durColW)
-		return " " + styleColHeader.Render(padRight("Workflow", titleW)) +
+		leftW := 1 + ciColW + 1
+		titleW := max(6, w-leftW-durColW)
+		return " " +
 			padCenterStyled(styleColHeader.Render(iconHeaderChecks), ciColW) +
+			" " +
+			styleColHeader.Render(padRight("Workflow", titleW)) +
 			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", durColW)
 	default:
 		return ""
@@ -1022,11 +1033,12 @@ func (m Model) renderPRList(w int) []renderedLine {
 		ageColW = 5
 	)
 	showAge := w >= 52
-	rightW := revColW + ciColW
+	rightW := 0
 	if showAge {
-		rightW += ageColW
+		rightW = ageColW
 	}
-	titleColW := max(6, w-1-rightW)
+	leftW := 1 + revColW + ciColW + 1
+	titleColW := max(6, w-leftW-rightW)
 
 	crossRepo := len(gh.ExtractRepos(m.query)) != 1
 	var lines []renderedLine
@@ -1051,10 +1063,11 @@ func (m Model) renderPRList(w int) []renderedLine {
 		}
 
 		rowText := " " +
-			styleMuted.Render(prefix) +
-			titleStyle.Render(title) +
 			padCenterStyled(revGlyph, revColW) +
-			padCenterStyled(ciGlyph, ciColW)
+			padCenterStyled(ciGlyph, ciColW) +
+			" " +
+			styleMuted.Render(prefix) +
+			titleStyle.Render(title)
 		if showAge {
 			rowText += padLeftStyled(styleMuted.Render(formatAge(pr.UpdatedAt))+" ", ageColW)
 		}
@@ -1170,8 +1183,12 @@ func (m Model) renderIssueList(w int) []renderedLine {
 		return []renderedLine{{text: styleMuted.Render(" " + truncate(msg, w-1))}}
 	}
 
-	const ageColW = 5
-	titleColW := max(6, w-1-ageColW)
+	const (
+		stateColW = 3
+		ageColW   = 5
+	)
+	leftW := 1 + stateColW + 1
+	titleColW := max(6, w-leftW-ageColW)
 
 	crossRepo := len(gh.ExtractRepos(m.query)) != 1
 	var lines []renderedLine
@@ -1188,11 +1205,12 @@ func (m Model) renderIssueList(w int) []renderedLine {
 		if crossRepo && w >= 60 && is.Repo != "" {
 			prefix = shortRepo(is.Repo) + "#" + fmt.Sprintf("%d ", is.Number)
 		}
-		titleMax := max(4, titleColW-2-runewidth.StringWidth(prefix))
+		titleMax := max(4, titleColW-runewidth.StringWidth(prefix))
 		title := padRight(is.Title, titleMax)
 
 		rowText := " " +
-			glyph + " " +
+			padCenterStyled(glyph, stateColW) +
+			" " +
 			styleMuted.Render(prefix) +
 			styleText.Render(title) +
 			padLeftStyled(styleMuted.Render(formatAge(is.UpdatedAt))+" ", ageColW)
@@ -1268,7 +1286,8 @@ func (m Model) renderActionsList(w int) []renderedLine {
 		ciColW  = 3
 		durColW = 6
 	)
-	titleColW := max(6, w-1-ciColW-durColW)
+	leftW := 1 + ciColW + 1
+	titleColW := max(6, w-leftW-durColW)
 
 	var lines []renderedLine
 	for i, run := range m.actions {
@@ -1289,8 +1308,9 @@ func (m Model) renderActionsList(w int) []renderedLine {
 		title := padRight(label, titleColW)
 
 		rowText := " " +
-			styleText.Render(title) +
 			padCenterStyled(glyph, ciColW) +
+			" " +
+			styleText.Render(title) +
 			padLeftStyled(styleMuted.Render(age)+" ", durColW)
 		if isSel {
 			rowText = styleRowSelected.Width(w).Render(rowText)
