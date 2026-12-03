@@ -73,34 +73,41 @@ func padLeftStyled(s string, w int) string {
 	return strings.Repeat(" ", w-sw) + s
 }
 
-const throbberSteps = 16
+const throbberSteps = 32
 
-var throbberStyles []lipgloss.Style
+var throbberFrames []string
 
 func init() {
-	// Precompute a smooth sinusoidal brightness ramp between dim muted amber
-	// (#4a412c) and bright warm amber (#f5ca6c) for a subtle breathing throbber.
+	// Precompute a 32-step sinusoidal brightness + size ramp between dim muted amber
+	// (#4a412c, smaller dots near the nadir) and bright warm amber (#f5ca6c, full dot).
 	const (
 		r0, g0, b0 = 0x4a, 0x41, 0x2c
 		r1, g1, b1 = 0xf5, 0xca, 0x6c
 	)
-	throbberStyles = make([]lipgloss.Style, throbberSteps)
+	throbberFrames = make([]string, throbberSteps)
 	for i := 0; i < throbberSteps; i++ {
 		t := (1.0 - math.Cos(2*math.Pi*float64(i)/float64(throbberSteps))) / 2.0
 		r := int(math.Round(r0 + (r1-r0)*t))
 		g := int(math.Round(g0 + (g1-g0)*t))
 		b := int(math.Round(b0 + (b1-b0)*t))
 		hex := fmt.Sprintf("#%02x%02x%02x", r, g, b)
-		throbberStyles[i] = lipgloss.NewStyle().Foreground(lipgloss.Color(hex))
+
+		glyph := "●"
+		if t < 0.15 {
+			glyph = "·"
+		} else if t < 0.45 {
+			glyph = "•"
+		}
+		throbberFrames[i] = lipgloss.NewStyle().Foreground(lipgloss.Color(hex)).Render(glyph)
 	}
 }
 
 func throbberGlyph(frame int) string {
-	idx := frame % len(throbberStyles)
+	idx := frame % len(throbberFrames)
 	if idx < 0 {
-		idx += len(throbberStyles)
+		idx += len(throbberFrames)
 	}
-	return throbberStyles[idx].Render("●")
+	return throbberFrames[idx]
 }
 
 // truncate cuts s to at most maxW terminal display columns, appending "…" if truncated.
