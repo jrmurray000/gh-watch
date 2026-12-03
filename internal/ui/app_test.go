@@ -326,3 +326,29 @@ func TestMergeButtonOnlyOnReadyPRAndConfirmFlow(t *testing.T) {
 		t.Fatalf("expected Esc to clear mergeArmedKey, got %q", m.mergeArmedKey)
 	}
 }
+
+func TestScrollClampsAtBottomWithoutOvershoot(t *testing.T) {
+	m := newTestModel()
+	m.width = 40
+	m.height = 18
+	m.prs[0].Body = strings.Repeat("Long description line to make detail pane scrollable.\n", 20)
+
+	// Scroll down aggressively past the bottom of both panes.
+	for i := 0; i < 50; i++ {
+		m.scrollMasterBy(3)
+		m.scrollDetailBy(3)
+	}
+	bottomDetail := m.detailScroll
+	if bottomDetail == 0 {
+		t.Fatalf("expected detail pane to be scrollable (detailScroll > 0)")
+	}
+
+	// A single scroll-up tick must immediately move up off the bottom (no lag/overshoot).
+	m.scrollDetailBy(-3)
+	if m.detailScroll >= bottomDetail {
+		t.Fatalf("expected detailScroll to decrease immediately from %d, got %d", bottomDetail, m.detailScroll)
+	}
+	if m.scrollOff[TabPRs] != 0 {
+		t.Fatalf("expected master scrollOff clamped to 0 when all 2 PRs fit, got %d", m.scrollOff[TabPRs])
+	}
+}

@@ -568,18 +568,69 @@ func (m Model) moveSelection(delta int) (Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m Model) paneDimensions() (masterW, masterListH, detailW, detailH int) {
+	w := max(24, m.width)
+	h := max(12, m.height)
+
+	// Header rows: tab bar (1) + filter bar (1) + optional preset menu + optional repo selector + top divider (1)
+	headerRows := 3
+	if m.presetMenuOpen {
+		headerRows += len(m.cfg.Presets)
+	}
+	if m.activeTab == TabActions && len(gh.ExtractRepos(m.query)) == 0 {
+		headerRows++
+		if m.repoMenuOpen {
+			headerRows += len(m.candidateRepos())
+		}
+	}
+
+	bodyHeight := max(4, h-headerRows-2)
+	splitPct := m.cfg.ListPct()
+
+	if w >= wideSplitThreshold {
+		masterW = max(24, (w-1)*splitPct/100)
+		if w-1-masterW < 20 {
+			masterW = w - 1 - 20
+		}
+		detailW = w - 1 - masterW
+		masterListH = max(1, bodyHeight-1)
+		detailH = bodyHeight
+	} else {
+		masterW = w
+		detailW = w
+		masterH := max(3, (bodyHeight-1)*splitPct/100)
+		if bodyHeight-1-masterH < 2 {
+			masterH = max(3, bodyHeight-3)
+		}
+		masterListH = max(1, masterH-1)
+		detailH = max(2, bodyHeight-masterH-1)
+	}
+	return masterW, masterListH, detailW, detailH
+}
+
 func (m *Model) scrollMasterBy(delta int) {
+	_, masterListH, _, _ := m.paneDimensions()
+	maxScroll := max(0, m.activeCount()-masterListH)
 	off := m.scrollOff[m.activeTab] + delta
 	if off < 0 {
 		off = 0
+	}
+	if off > maxScroll {
+		off = maxScroll
 	}
 	m.scrollOff[m.activeTab] = off
 }
 
 func (m *Model) scrollDetailBy(delta int) {
+	_, _, detailW, detailH := m.paneDimensions()
+	totalLines := len(m.renderDetailPane(detailW))
+	maxScroll := max(0, totalLines-detailH)
 	off := m.detailScroll + delta
 	if off < 0 {
 		off = 0
+	}
+	if off > maxScroll {
+		off = maxScroll
 	}
 	m.detailScroll = off
 }
