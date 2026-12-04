@@ -340,6 +340,9 @@ func (m Model) prMergeabilitySummary(pr gh.PullRequest) (string, string, bool) {
 	if pr.CIState() == gh.CIPending {
 		return throbberGlyph(m.spinnerFrame), styleYellow.Render("Checks running"), false
 	}
+	if pr.CIState() == gh.CIQueued {
+		return styleYellow.Render("○"), styleYellow.Render("Checks queued"), false
+	}
 	switch pr.MergeableState {
 	case "clean", "has_hooks":
 		return styleGreen.Render("✓"), styleBold.Render("Ready to merge"), true
@@ -563,18 +566,11 @@ func (m Model) renderActionDetailPane(run gh.WorkflowRun, w int) []renderedLine 
 		}
 		lines = append(lines, renderedLine{text: row, regions: regs})
 
-		// Show step-level details for failing or active jobs (and for all jobs when there are <= 2 jobs).
-		showSteps := job.AggregateStatus() == gh.CIFailure || job.AggregateStatus() == gh.CIPending || len(run.Jobs) <= 2
+		// Show all steps (including completed ones) for failing, active, or small-job runs.
+		showSteps := job.AggregateStatus() == gh.CIFailure || job.AggregateStatus().IsActive() || len(run.Jobs) <= 2
 		if showSteps && len(job.Steps) > 0 {
 			for _, st := range job.Steps {
 				stStatus := st.AggregateStatus()
-				// For passing jobs when showing all, keep it concise; always show failing & active steps.
-				if job.AggregateStatus() == gh.CIFailure && stStatus == gh.CISuccess {
-					continue
-				}
-				if job.AggregateStatus() == gh.CIPending && stStatus == gh.CISuccess {
-					continue
-				}
 				sg := m.ciGlyph(stStatus)
 				sName := truncate(st.Name, max(6, avail-6))
 				sStyle := styleMuted

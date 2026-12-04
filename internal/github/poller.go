@@ -39,7 +39,7 @@ func ComputeInterval(base, fast time.Duration, hasActive bool, rl RateLimit, isB
 // HasActivePRChecks returns true if any PR has queued or in-progress CI checks.
 func HasActivePRChecks(prs []PullRequest) bool {
 	for _, pr := range prs {
-		if pr.CIState() == CIPending {
+		if pr.CIState().IsActive() {
 			return true
 		}
 	}
@@ -49,7 +49,7 @@ func HasActivePRChecks(prs []PullRequest) bool {
 // HasActiveWorkflowRuns returns true if any workflow run is queued or in-progress.
 func HasActiveWorkflowRuns(runs []WorkflowRun) bool {
 	for _, r := range runs {
-		if r.AggregateStatus() == CIPending {
+		if r.AggregateStatus().IsActive() {
 			return true
 		}
 	}

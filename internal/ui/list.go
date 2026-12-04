@@ -218,6 +218,8 @@ func (m Model) ciGlyph(st gh.CIStatus) string {
 	switch st {
 	case gh.CIPending:
 		return throbberGlyph(m.spinnerFrame)
+	case gh.CIQueued:
+		return styleYellow.Render("○")
 	case gh.CISuccess:
 		return styleGreen.Render("✓")
 	case gh.CIFailure:

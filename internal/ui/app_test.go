@@ -486,3 +486,36 @@ func TestPerTabErrorsAndMergeMethodAndKeyboardMerge(t *testing.T) {
 		t.Fatalf("expected highlightRow to replace \\x1b[49m with selection background")
 	}
 }
+
+func TestActionsQueuedVsRunningAndCompletedStepsVisible(t *testing.T) {
+	m := newTestModel()
+	m.width = 90
+	m.height = 28
+	m.activeTab = TabActions
+	m.actions = []gh.WorkflowRun{
+		{
+			ID: 1, Repo: "acme/app", Name: "CI", HeadBranch: "main",
+			Status: "in_progress", RunNumber: 10, JobsLoaded: true,
+			Jobs: []gh.WorkflowJob{
+				{
+					ID: 101, Name: "build", Status: "in_progress",
+					Steps: []gh.WorkflowStep{
+						{Number: 1, Name: "Checkout", Status: "completed", Conclusion: "success"},
+						{Number: 2, Name: "Compile", Status: "in_progress"},
+						{Number: 3, Name: "Test", Status: "queued"},
+					},
+				},
+				{ID: 102, Name: "deploy", Status: "queued"},
+			},
+		},
+	}
+
+	if g := ansi.Strip(m.ciGlyph(gh.CIQueued)); g != "○" {
+		t.Fatalf("expected static '○' for queued status, got %q", g)
+	}
+
+	v := m.View()
+	if !strings.Contains(v.Content, "Checkout") || !strings.Contains(v.Content, "Compile") || !strings.Contains(v.Content, "Test") {
+		t.Fatalf("expected completed, running, and queued steps all visible in detail pane, got:\n%s", v.Content)
+	}
+}

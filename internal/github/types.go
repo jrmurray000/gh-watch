@@ -11,10 +11,16 @@ type CIStatus string
 
 const (
 	CINone    CIStatus = "none"
-	CIPending CIStatus = "pending"
+	CIQueued  CIStatus = "queued"
+	CIPending CIStatus = "pending" // actively in_progress
 	CISuccess CIStatus = "success"
 	CIFailure CIStatus = "failure"
 )
+
+// IsActive reports whether a check or workflow run is queued or actively in progress.
+func (s CIStatus) IsActive() bool {
+	return s == CIPending || s == CIQueued
+}
 
 // ReviewStatus summarizes aggregate review state for a Pull Request.
 type ReviewStatus string
@@ -51,16 +57,22 @@ type RepoMergeSettings struct {
 
 // statusFrom normalizes GitHub's (status, conclusion) pair into a CIStatus.
 func statusFrom(status, conclusion string) CIStatus {
-	if status != "completed" {
+	switch status {
+	case "in_progress":
 		return CIPending
-	}
-	switch conclusion {
-	case "success", "neutral", "skipped":
-		return CISuccess
-	case "":
-		return CIPending
+	case "queued", "waiting", "requested", "pending":
+		return CIQueued
+	case "completed":
+		switch conclusion {
+		case "success", "neutral", "skipped":
+			return CISuccess
+		case "":
+			return CIPending
+		default:
+			return CIFailure
+		}
 	default:
-		return CIFailure
+		return CIQueued
 	}
 }
 
@@ -121,17 +133,23 @@ func (p PullRequest) CIState() CIStatus {
 	if len(p.Checks) == 0 {
 		return CINone
 	}
-	hasPending := false
+	hasRunning := false
+	hasQueued := false
 	for _, c := range p.Checks {
 		switch c.AggregateStatus() {
 		case CIFailure:
 			return CIFailure
 		case CIPending:
-			hasPending = true
+			hasRunning = true
+		case CIQueued:
+			hasQueued = true
 		}
 	}
-	if hasPending {
+	if hasRunning {
 		return CIPending
+	}
+	if hasQueued {
+		return CIQueued
 	}
 	return CISuccess
 }
@@ -143,7 +161,7 @@ func (p PullRequest) CheckCounts() (passed, total, pending, failed int) {
 		switch c.AggregateStatus() {
 		case CISuccess:
 			passed++
-		case CIPending:
+		case CIPending, CIQueued:
 			pending++
 		case CIFailure:
 			failed++
