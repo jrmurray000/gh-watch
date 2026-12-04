@@ -283,11 +283,9 @@ func (m Model) renderRepoSelector(w int) (string, []hitRegion) {
 
 func (m Model) renderColumnHeader(w int) string {
 	const (
-		revColW   = 3
-		ciColW    = 3
-		stateColW = 3
-		ageColW   = 5
-		durColW   = 6
+		iconColW = 2 // 1-col glyph + 1 trailing space
+		ageColW  = 5
+		durColW  = 6
 	)
 	switch m.activeTab {
 	case TabPRs:
@@ -296,11 +294,13 @@ func (m Model) renderColumnHeader(w int) string {
 		if showAge {
 			rightW = ageColW
 		}
-		leftW := 1 + revColW + ciColW + 1
+		// " " + 󰯢  +   +   + " " = 8 cols total (same width as old 2-col layout)
+		leftW := 1 + iconColW*3 + 1
 		titleW := max(6, w-leftW-rightW)
 		line := " " +
-			padCenterStyled(styleColHeader.Render(iconHeaderReview), revColW) +
-			padCenterStyled(styleColHeader.Render(iconHeaderChecks), ciColW) +
+			padStyledToWidth(styleColHeader.Render(iconHeaderReview), iconColW) +
+			padStyledToWidth(styleColHeader.Render(iconHeaderChecks), iconColW) +
+			padStyledToWidth(styleColHeader.Render(iconHeaderConflict), iconColW) +
 			" " +
 			styleColHeader.Render(padRight("Title", titleW))
 		if showAge {
@@ -308,18 +308,18 @@ func (m Model) renderColumnHeader(w int) string {
 		}
 		return line
 	case TabIssues:
-		leftW := 1 + stateColW + 1
+		leftW := 1 + iconColW + 1
 		titleW := max(6, w-leftW-ageColW)
 		return " " +
-			padCenterStyled(styleColHeader.Render(iconHeaderIssue), stateColW) +
+			padStyledToWidth(styleColHeader.Render(iconHeaderIssue), iconColW) +
 			" " +
 			styleColHeader.Render(padRight("Title", titleW)) +
 			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", ageColW)
 	case TabActions:
-		leftW := 1 + ciColW + 1
+		leftW := 1 + iconColW + 1
 		titleW := max(6, w-leftW-durColW)
 		return " " +
-			padCenterStyled(styleColHeader.Render(iconHeaderChecks), ciColW) +
+			padStyledToWidth(styleColHeader.Render(iconHeaderChecks), iconColW) +
 			" " +
 			styleColHeader.Render(padRight("Workflow", titleW)) +
 			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", durColW)

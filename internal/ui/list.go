@@ -32,16 +32,15 @@ func (m Model) renderPRList(w int) []renderedLine {
 	}
 
 	const (
-		revColW = 3
-		ciColW  = 3
-		ageColW = 5
+		iconColW = 2
+		ageColW  = 5
 	)
 	showAge := w >= 52
 	rightW := 0
 	if showAge {
 		rightW = ageColW
 	}
-	leftW := 1 + revColW + ciColW + 1
+	leftW := 1 + iconColW*3 + 1
 	titleColW := max(6, w-leftW-rightW)
 
 	crossRepo := len(m.queryRepos) != 1
@@ -51,6 +50,7 @@ func (m Model) renderPRList(w int) []renderedLine {
 
 		revGlyph := m.prReviewGlyph(pr)
 		ciGlyph := m.prCIGlyph(pr)
+		conflictGlyph := m.prConflictGlyph(pr)
 
 		prefix := fmt.Sprintf("#%d ", pr.Number)
 		if crossRepo && w >= 60 && pr.Repo != "" {
@@ -67,16 +67,12 @@ func (m Model) renderPRList(w int) []renderedLine {
 			titleStyle = styleSelTitle
 		}
 
-		prefixStyle := styleMuted
-		if pr.MergeableState == "dirty" {
-			prefixStyle = styleRed
-		}
-
 		rowText := " " +
-			padCenterStyled(revGlyph, revColW) +
-			padCenterStyled(ciGlyph, ciColW) +
+			padStyledToWidth(revGlyph, iconColW) +
+			padStyledToWidth(ciGlyph, iconColW) +
+			padStyledToWidth(conflictGlyph, iconColW) +
 			" " +
-			prefixStyle.Render(prefix) +
+			styleMuted.Render(prefix) +
 			titleStyle.Render(title)
 		if showAge {
 			rowText += padLeftStyled(styleMuted.Render(formatAge(pr.UpdatedAt))+" ", ageColW)
@@ -105,10 +101,10 @@ func (m Model) renderIssueList(w int) []renderedLine {
 	}
 
 	const (
-		stateColW = 3
-		ageColW   = 5
+		iconColW = 2
+		ageColW  = 5
 	)
-	leftW := 1 + stateColW + 1
+	leftW := 1 + iconColW + 1
 	titleColW := max(6, w-leftW-ageColW)
 
 	crossRepo := len(m.queryRepos) != 1
@@ -132,7 +128,7 @@ func (m Model) renderIssueList(w int) []renderedLine {
 			titleStyle = styleSelTitle
 		}
 		rowText := " " +
-			padCenterStyled(glyph, stateColW) +
+			padStyledToWidth(glyph, iconColW) +
 			" " +
 			styleMuted.Render(prefix) +
 			titleStyle.Render(title) +
@@ -166,10 +162,10 @@ func (m Model) renderActionsList(w int) []renderedLine {
 	}
 
 	const (
-		ciColW  = 3
-		durColW = 6
+		iconColW = 2
+		durColW  = 6
 	)
-	leftW := 1 + ciColW + 1
+	leftW := 1 + iconColW + 1
 	titleColW := max(6, w-leftW-durColW)
 
 	var lines []renderedLine
@@ -193,7 +189,7 @@ func (m Model) renderActionsList(w int) []renderedLine {
 			titleStyle = styleSelTitle
 		}
 		rowText := " " +
-			padCenterStyled(glyph, ciColW) +
+			padStyledToWidth(glyph, iconColW) +
 			" " +
 			titleStyle.Render(title) +
 			padLeftStyled(styleMuted.Render(age)+" ", durColW)
@@ -234,6 +230,13 @@ func (m Model) ciGlyph(st gh.CIStatus) string {
 	default:
 		return styleMuted.Render("○")
 	}
+}
+
+func (m Model) prConflictGlyph(pr gh.PullRequest) string {
+	if pr.MergeableState == "dirty" {
+		return styleRed.Render("✗")
+	}
+	return styleMuted.Render("·")
 }
 
 func (m Model) prReviewGlyph(pr gh.PullRequest) string {

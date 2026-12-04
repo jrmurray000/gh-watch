@@ -69,12 +69,13 @@ func TestNarrowTopBottomMasterDetail(t *testing.T) {
 		}
 	}
 
-	// Row 3 is the pinned column header with gh-dash Review and Checks icons on the left of Title.
+	// Row 3 is the pinned column header with gh-dash Review, Checks, and Conflict icons on the left of Title.
 	revIdx := strings.Index(lines[3], iconHeaderReview)
 	ciIdx := strings.Index(lines[3], iconHeaderChecks)
+	confIdx := strings.Index(lines[3], iconHeaderConflict)
 	titleIdx := strings.Index(lines[3], "Title")
-	if revIdx < 0 || ciIdx < 0 || titleIdx < 0 || !(revIdx < ciIdx && ciIdx < titleIdx) {
-		t.Fatalf("expected column header order %s < %s < Title on row 3, got %q", iconHeaderReview, iconHeaderChecks, lines[3])
+	if revIdx < 0 || ciIdx < 0 || confIdx < 0 || titleIdx < 0 || !(revIdx < ciIdx && ciIdx < confIdx && confIdx < titleIdx) {
+		t.Fatalf("expected column header order %s < %s < %s < Title on row 3, got %q", iconHeaderReview, iconHeaderChecks, iconHeaderConflict, lines[3])
 	}
 
 	// Detail pane should be visible below the master list with [Open ↗] for PR #101.
@@ -604,6 +605,9 @@ func TestUnresolvedReviewThreadsNotGreen(t *testing.T) {
 	}
 	if g := ansi.Strip(m.prReviewGlyph(dirtyPR)); g != "✓" {
 		t.Fatalf("expected approved dirty PR to keep '✓' in Reviews column, got %q", g)
+	}
+	if g := ansi.Strip(m.prConflictGlyph(dirtyPR)); g != "✗" {
+		t.Fatalf("expected dirty PR to show '✗' in Conflicts column, got %q", g)
 	}
 
 	// Comments summary card should show 2/3 and include yellow bar segment (not all green).

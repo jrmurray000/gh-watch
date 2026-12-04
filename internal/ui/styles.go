@@ -56,10 +56,11 @@ var (
 
 const (
 	// Column header icons matching dlvhdr/gh-dash.
-	iconHeaderReview  = "󰯢"
-	iconHeaderChecks  = ""
-	iconHeaderIssue   = ""
-	iconHeaderUpdated = "󱦻"
+	iconHeaderReview   = "󰯢"
+	iconHeaderChecks   = ""
+	iconHeaderConflict = ""
+	iconHeaderIssue    = ""
+	iconHeaderUpdated  = "󱦻"
 )
 
 // padCenterStyled centers a (possibly ANSI-styled) glyph inside a fixed column width w.
