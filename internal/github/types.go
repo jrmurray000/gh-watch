@@ -3,6 +3,7 @@ package github
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -14,6 +15,7 @@ const (
 	CIQueued  CIStatus = "queued"
 	CIPending CIStatus = "pending" // actively in_progress
 	CISuccess CIStatus = "success"
+	CISkipped CIStatus = "skipped" // skipped or neutral (did not run)
 	CIFailure CIStatus = "failure"
 )
 
@@ -57,15 +59,19 @@ type RepoMergeSettings struct {
 
 // statusFrom normalizes GitHub's (status, conclusion) pair into a CIStatus.
 func statusFrom(status, conclusion string) CIStatus {
-	switch status {
+	st := strings.ToLower(strings.TrimSpace(status))
+	conc := strings.ToLower(strings.TrimSpace(conclusion))
+	switch st {
 	case "in_progress":
 		return CIPending
 	case "queued", "waiting", "requested", "pending":
 		return CIQueued
 	case "completed":
-		switch conclusion {
-		case "success", "neutral", "skipped":
+		switch conc {
+		case "success":
 			return CISuccess
+		case "neutral", "skipped":
+			return CISkipped
 		case "":
 			return CIPending
 		default:
@@ -159,7 +165,7 @@ func (p PullRequest) CheckCounts() (passed, total, pending, failed int) {
 	total = len(p.Checks)
 	for _, c := range p.Checks {
 		switch c.AggregateStatus() {
-		case CISuccess:
+		case CISuccess, CISkipped:
 			passed++
 		case CIPending, CIQueued:
 			pending++

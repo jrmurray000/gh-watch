@@ -513,6 +513,13 @@ func TestActionsQueuedVsRunningAndCompletedStepsVisible(t *testing.T) {
 	if g := ansi.Strip(m.ciGlyph(gh.CIQueued)); g != "○" {
 		t.Fatalf("expected static '○' for queued status, got %q", g)
 	}
+	skippedJob := gh.WorkflowJob{Name: "optional", Status: "completed", Conclusion: "skipped"}
+	if skippedJob.AggregateStatus() != gh.CISkipped {
+		t.Fatalf("expected CISkipped for skipped job, got %v", skippedJob.AggregateStatus())
+	}
+	if g := ansi.Strip(m.ciGlyph(skippedJob.AggregateStatus())); g != "○" {
+		t.Fatalf("expected empty circle '○' for skipped job, got %q", g)
+	}
 
 	v := m.View()
 	if !strings.Contains(v.Content, "Checkout") || !strings.Contains(v.Content, "Compile") || !strings.Contains(v.Content, "Test") {

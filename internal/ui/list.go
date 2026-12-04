@@ -222,6 +222,8 @@ func (m Model) ciGlyph(st gh.CIStatus) string {
 		return styleYellow.Render("○")
 	case gh.CISuccess:
 		return styleGreen.Render("✓")
+	case gh.CISkipped:
+		return styleMuted.Render("○")
 	case gh.CIFailure:
 		return styleRed.Render("✗")
 	default:
