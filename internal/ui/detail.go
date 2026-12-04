@@ -178,7 +178,7 @@ func (m Model) renderPRDetailPane(pr gh.PullRequest, w int) []renderedLine {
 	if bodyLines := wrapText(pr.Body, avail); len(bodyLines) > 0 {
 		lines = append(lines, renderedLine{text: ""})
 		lines = append(lines, renderedLine{text: " " + styleDetailSection.Render("Description")})
-		limit := min(len(bodyLines), 24)
+		limit := min(len(bodyLines), 200)
 		for _, bl := range bodyLines[:limit] {
 			lines = append(lines, renderedLine{text: " " + styleMuted.Render(bl)})
 		}
@@ -495,7 +495,7 @@ func (m Model) renderIssueDetailPane(is gh.Issue, w int) []renderedLine {
 	if len(bodyLines) == 0 {
 		lines = append(lines, renderedLine{text: " " + styleMuted.Render("(No description provided)")})
 	} else {
-		limit := min(len(bodyLines), 60)
+		limit := min(len(bodyLines), 400)
 		for _, bl := range bodyLines[:limit] {
 			lines = append(lines, renderedLine{text: " " + styleText.Render(bl)})
 		}

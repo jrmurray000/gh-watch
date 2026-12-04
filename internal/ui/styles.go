@@ -2,7 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"html"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -286,13 +288,29 @@ func formatDuration(start, end time.Time) string {
 	return fmt.Sprintf("%dm%02ds", secs/60, secs%60)
 }
 
-// wrapText cleans, sanitizes, and word-wraps markdown/plain text to fit within maxW terminal columns.
+var (
+	reHTMLComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+	reHTMLBreak   = regexp.MustCompile(`(?i)</?(?:br|p|div|li|tr|h[1-6])\b[^>]*>`)
+	reHTMLTag     = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
+)
+
+// wrapText cleans, sanitizes, and word-wraps markdown/HTML/plain text to fit within maxW terminal columns.
 func wrapText(s string, maxW int) []string {
 	if maxW <= 4 {
 		return nil
 	}
 	s = ansi.Strip(s)
 	s = strings.ReplaceAll(s, "\r\n", "\n")
+	// Strip HTML comments (without dropping non-comment content on the same line).
+	s = reHTMLComment.ReplaceAllString(s, "")
+	// Convert HTML block/break tags to newlines, strip remaining HTML tags, and unescape entities.
+	if strings.Contains(s, "<") && strings.Contains(s, ">") {
+		s = reHTMLBreak.ReplaceAllString(s, "\n")
+		s = reHTMLTag.ReplaceAllString(s, "")
+	}
+	if strings.Contains(s, "&") {
+		s = html.UnescapeString(s)
+	}
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return nil
@@ -308,10 +326,6 @@ func wrapText(s string, maxW int) []string {
 				out = append(out, "")
 				prevBlank = true
 			}
-			continue
-		}
-		// Skip HTML comment lines commonly found in PR templates.
-		if strings.HasPrefix(trimmed, "<!--") && strings.HasSuffix(trimmed, "-->") {
 			continue
 		}
 		prevBlank = false

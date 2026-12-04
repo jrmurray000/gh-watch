@@ -286,6 +286,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if msg.Key().Code == tea.KeySpace {
+		m.focusDetail = !m.focusDetail
+		return m, nil
+	}
+
 	switch k {
 	case "q":
 		return m, tea.Quit

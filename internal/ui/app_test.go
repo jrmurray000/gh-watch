@@ -686,3 +686,18 @@ func TestResolveIconsAutoDetection(t *testing.T) {
 		t.Errorf("expected explicit unicode override to win")
 	}
 }
+
+func TestWrapTextHTMLWithoutNewlines(t *testing.T) {
+	body := `<!-- header --><p>First paragraph with <b>bold</b> &amp; entities.</p><p>Second paragraph line.</p><!-- footer -->`
+	lines := wrapText(body, 30)
+	if len(lines) < 3 {
+		t.Fatalf("expected HTML without newlines to wrap into multiple lines, got %q", lines)
+	}
+	joined := strings.Join(lines, "\n")
+	if strings.Contains(joined, "<p>") || strings.Contains(joined, "<!--") {
+		t.Fatalf("expected HTML tags and comments stripped, got %q", joined)
+	}
+	if !strings.Contains(strings.Join(lines, " "), "bold & entities") {
+		t.Fatalf("expected HTML entities unescaped, got %q", joined)
+	}
+}
