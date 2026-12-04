@@ -375,6 +375,19 @@ func TestScrollClampsAtBottomWithoutOvershoot(t *testing.T) {
 	if m.tabs[TabPRs].scroll != 0 {
 		t.Fatalf("expected master scroll clamped to 0 when all 2 PRs fit, got %d", m.tabs[TabPRs].scroll)
 	}
+
+	// Ctrl+d / Ctrl+u and Shift+J / Shift+K scroll the detail pane.
+	m.detailScroll = 0
+	updated, _ := m.Update(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
+	m = updated.(Model)
+	if m.detailScroll != 3 {
+		t.Fatalf("expected ctrl+d to scroll detail to 3, got %d", m.detailScroll)
+	}
+	updated, _ = m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	m = updated.(Model)
+	if m.detailScroll != 0 {
+		t.Fatalf("expected ctrl+u to scroll detail back to 0, got %d", m.detailScroll)
+	}
 }
 
 func TestPollGenerationDeduplicationAnd422Pause(t *testing.T) {

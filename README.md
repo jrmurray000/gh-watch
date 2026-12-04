@@ -60,7 +60,7 @@ Flags:
 | :--- | :--- | :--- |
 | Left-click tab | `1` / `2` / `3` / `Tab` | Switch between PRs, Issues, Actions |
 | Left-click row | `j` / `k` / `↑` / `↓` | Select item (updates Detail pane) |
-| Scroll over list / detail | `J` / `K` / `PgUp` / `PgDn` | Scroll list or detail pane independently |
+| Scroll over list / detail | `J` / `K`, `Ctrl+d` / `Ctrl+u`, `Shift+↓/↑`, `PgUp` / `PgDn` | Scroll list or detail pane independently |
 | Left-click `[Open ↗]` or check/job | `Enter` / `o` | Open in browser |
 | Left-click `[Merge]` → `[Confirm?]` | `m` to arm, `m`/`y` to confirm, `Esc` to cancel | Merge a Ready-to-merge PR |
 | Left-click filter bar | `/` | Edit faceted search query (`Enter` apply, `Esc` cancel) |

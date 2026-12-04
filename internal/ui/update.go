@@ -308,10 +308,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.moveSelection(1)
 	case "k", "up":
 		return m.moveSelection(-1)
-	case "J", "pgdown":
+	case "J", "shift+j", "shift+down", "pgdown", "ctrl+d":
 		m.scrollDetailBy(3)
 		return m, nil
-	case "K", "pgup":
+	case "K", "shift+k", "shift+up", "pgup", "ctrl+u":
 		m.scrollDetailBy(-3)
 		return m, nil
 	case "enter", "o":
