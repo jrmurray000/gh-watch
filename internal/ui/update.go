@@ -55,6 +55,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.recordTabError(TabPRs, msg.err)
 		} else if msg.query == m.query {
+			prevKey := m.currentSelectedKey(TabPRs)
 			if m.queryIsOpenOnly() && len(m.mergedKeys) > 0 {
 				filtered := make([]gh.PullRequest, 0, len(msg.prs))
 				for _, p := range msg.prs {
@@ -67,7 +68,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.prs = msg.prs
 			}
 			m.clearTabError(TabPRs)
-			m.clampSelection(TabPRs)
+			m.restoreSelection(TabPRs, prevKey)
 			m.ensureDefaultSelectedRepo()
 		}
 		var cmds []tea.Cmd
@@ -90,9 +91,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.recordTabError(TabIssues, msg.err)
 		} else if msg.query == m.query {
+			prevKey := m.currentSelectedKey(TabIssues)
 			m.issues = msg.issues
 			m.clearTabError(TabIssues)
-			m.clampSelection(TabIssues)
+			m.restoreSelection(TabIssues, prevKey)
 			m.ensureDefaultSelectedRepo()
 		}
 		return m, m.batchWithSpinner(m.scheduleNextPoll(TabIssues))
@@ -106,6 +108,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.recordTabError(TabActions, msg.err)
 		} else {
+			prevKey := m.currentSelectedKey(TabActions)
 			prevJobs := make(map[string][]gh.WorkflowJob)
 			for _, r := range m.actions {
 				if r.JobsLoaded {
@@ -122,7 +125,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.actions = msg.runs
 			m.clearTabError(TabActions)
-			m.clampSelection(TabActions)
+			m.restoreSelection(TabActions, prevKey)
 		}
 		return m, m.batchWithSpinner(m.scheduleNextPoll(TabActions))
 
@@ -182,6 +185,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mergedKeys[msg.prKey] = true
 		m.statusNotice = fmt.Sprintf("✓ Merged #%d", msg.number)
 		if m.queryIsOpenOnly() {
+			prevKey := m.currentSelectedKey(TabPRs)
 			filtered := make([]gh.PullRequest, 0, len(m.prs))
 			for _, p := range m.prs {
 				if p.Key() != msg.prKey {
@@ -189,7 +193,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			m.prs = filtered
-			m.clampSelection(TabPRs)
+			m.restoreSelection(TabPRs, prevKey)
 		}
 		// Bump poll generations before refetching so existing loops don't multiply.
 		m.tabs[TabPRs].gen++
@@ -488,6 +492,7 @@ func (m Model) selectItem(idx int) (Model, tea.Cmd) {
 		m.mergeArmedKey = ""
 		m.statusNotice = ""
 	}
+	m.tabs[m.activeTab].selectedKey = m.keyAt(m.activeTab, idx)
 	if m.activeTab == TabActions && idx < len(m.actions) && !m.actions[idx].JobsLoaded {
 		return m, m.fetchRunJobsCmd(m.actions[idx])
 	}

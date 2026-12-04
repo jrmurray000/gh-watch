@@ -526,3 +526,48 @@ func TestActionsQueuedVsRunningAndCompletedStepsVisible(t *testing.T) {
 		t.Fatalf("expected completed, running, and queued steps all visible in detail pane, got:\n%s", v.Content)
 	}
 }
+
+func TestSelectionFollowsPinnedItemAcrossResort(t *testing.T) {
+	m := newTestModel()
+	// Select PR #102 (index 1).
+	m, _ = m.selectItem(1)
+	if m.tabs[TabPRs].selected != 1 || m.prs[m.tabs[TabPRs].selected].Number != 102 {
+		t.Fatalf("expected PR #102 selected at index 1")
+	}
+
+	// Simulate a poll where a new PR #103 arrives at top and #102 moves to index 2.
+	updated, _ := m.Update(prsLoadedMsg{
+		gen:   m.tabs[TabPRs].gen,
+		query: m.query,
+		prs: []gh.PullRequest{
+			{Repo: "acme/app", Number: 103, Title: "Brand new PR", Enriched: true},
+			m.prs[0], // #101
+			m.prs[1], // #102
+		},
+	})
+	m = updated.(Model)
+	if m.tabs[TabPRs].selected != 2 || m.prs[m.tabs[TabPRs].selected].Number != 102 {
+		t.Fatalf("expected focus to stay pinned to PR #102 at index 2, got idx=%d num=%d",
+			m.tabs[TabPRs].selected, m.prs[m.tabs[TabPRs].selected].Number)
+	}
+
+	// Same for Actions runs when another run updates and shifts order.
+	m.activeTab = TabActions
+	m.actions = []gh.WorkflowRun{
+		{ID: 10, Repo: "acme/app", Name: "CI"},
+		{ID: 20, Repo: "acme/app", Name: "Deploy"},
+	}
+	m, _ = m.selectItem(1) // pin to Deploy (ID 20)
+	updated, _ = m.Update(actionsLoadedMsg{
+		gen: m.tabs[TabActions].gen,
+		runs: []gh.WorkflowRun{
+			{ID: 20, Repo: "acme/app", Name: "Deploy", Status: "completed", Conclusion: "success"},
+			{ID: 10, Repo: "acme/app", Name: "CI"},
+		},
+	})
+	m = updated.(Model)
+	if m.tabs[TabActions].selected != 0 || m.actions[m.tabs[TabActions].selected].ID != 20 {
+		t.Fatalf("expected focus to follow Deploy (ID 20) to index 0, got idx=%d id=%d",
+			m.tabs[TabActions].selected, m.actions[m.tabs[TabActions].selected].ID)
+	}
+}

@@ -48,6 +48,7 @@ type tabState struct {
 	loading     bool
 	gen         int
 	selected    int
+	selectedKey string
 	scroll      int
 	err         string
 	errCount    int
@@ -202,6 +203,74 @@ func (m Model) layoutMetrics() layoutMetrics {
 		lm.detailRect = paneRect{x0: 0, y0: detailTopY, x1: w, y1: detailTopY + lm.detailH}
 	}
 	return lm
+}
+
+func (m Model) keyAt(t Tab, idx int) string {
+	switch t {
+	case TabPRs:
+		if idx >= 0 && idx < len(m.prs) {
+			return m.prs[idx].Key()
+		}
+	case TabIssues:
+		if idx >= 0 && idx < len(m.issues) {
+			return m.issues[idx].Key()
+		}
+	case TabActions:
+		if idx >= 0 && idx < len(m.actions) {
+			return m.actions[idx].Key()
+		}
+	}
+	return ""
+}
+
+func (m Model) indexOfKey(t Tab, key string) int {
+	if key == "" {
+		return -1
+	}
+	switch t {
+	case TabPRs:
+		for i, p := range m.prs {
+			if p.Key() == key {
+				return i
+			}
+		}
+	case TabIssues:
+		for i, is := range m.issues {
+			if is.Key() == key {
+				return i
+			}
+		}
+	case TabActions:
+		for i, r := range m.actions {
+			if r.Key() == key {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// currentSelectedKey returns the stable key of the currently focused item on tab t.
+func (m Model) currentSelectedKey(t Tab) string {
+	if k := m.keyAt(t, m.tabs[t].selected); k != "" {
+		return k
+	}
+	return m.tabs[t].selectedKey
+}
+
+// restoreSelection keeps focus pinned to prevKey across list re-sorts, falling back
+// to a clamped index only if that item disappeared from the list.
+func (m *Model) restoreSelection(t Tab, prevKey string) {
+	if idx := m.indexOfKey(t, prevKey); idx >= 0 {
+		m.tabs[t].selected = idx
+		m.tabs[t].selectedKey = prevKey
+		return
+	}
+	m.clampSelection(t)
+	m.tabs[t].selectedKey = m.keyAt(t, m.tabs[t].selected)
+	if t == m.activeTab {
+		m.detailScroll = 0
+	}
 }
 
 func (m *Model) clampSelection(t Tab) {
