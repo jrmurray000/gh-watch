@@ -80,10 +80,15 @@ func (m Model) View() tea.View {
 	// Top divider
 	pushLine(styleDivider.Render(strings.Repeat("─", w)))
 
+	splitDivStyle := styleDivider
+	if m.focusDetail {
+		splitDivStyle = styleAccent
+	}
+
 	if lm.wide {
 		masterLines := m.buildMasterBlock(lm.masterW, lm.masterH)
 		detailLines := m.buildDetailBlock(lm.detailW, lm.detailH)
-		sep := styleDivider.Render("│")
+		sep := splitDivStyle.Render("│")
 
 		for i := 0; i < lm.bodyHeight; i++ {
 			ml := masterLines[i]
@@ -105,7 +110,7 @@ func (m Model) View() tea.View {
 		for _, ml := range m.buildMasterBlock(lm.masterW, lm.masterH) {
 			pushLine(ml.text, ml.regions...)
 		}
-		pushLine(styleDivider.Render(strings.Repeat("─", w)))
+		pushLine(splitDivStyle.Render(strings.Repeat("─", w)))
 		for _, dl := range m.buildDetailBlock(lm.detailW, lm.detailH) {
 			pushLine(dl.text, dl.regions...)
 		}

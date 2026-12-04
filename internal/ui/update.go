@@ -304,9 +304,20 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.switchTab((m.activeTab + 1) % 3)
 	case "shift+tab":
 		return m.switchTab((m.activeTab + 2) % 3)
+	case "space", " ":
+		m.focusDetail = !m.focusDetail
+		return m, nil
 	case "j", "down":
+		if m.focusDetail {
+			m.scrollDetailBy(2)
+			return m, nil
+		}
 		return m.moveSelection(1)
 	case "k", "up":
+		if m.focusDetail {
+			m.scrollDetailBy(-2)
+			return m, nil
+		}
 		return m.moveSelection(-1)
 	case "J", "shift+j", "shift+down", "pgdown", "ctrl+d":
 		m.scrollDetailBy(3)
@@ -399,6 +410,7 @@ func (m Model) handleAction(act uiActionMsg) (tea.Model, tea.Cmd) {
 	case actionSelectItem:
 		m.presetMenuOpen = false
 		m.repoMenuOpen = false
+		m.focusDetail = false
 		return m.selectItem(act.index)
 	case actionOpenURL:
 		if act.value != "" {
@@ -420,6 +432,11 @@ func (m Model) handleAction(act uiActionMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actionMergeConfirm:
 		return m.confirmMergePR(act.key, true)
+	case actionFocusDetail:
+		m.presetMenuOpen = false
+		m.repoMenuOpen = false
+		m.focusDetail = true
+		return m, nil
 	}
 	return m, nil
 }
@@ -428,6 +445,7 @@ func (m Model) switchTab(t Tab) (Model, tea.Cmd) {
 	m.presetMenuOpen = false
 	m.repoMenuOpen = false
 	m.mergeArmedKey = ""
+	m.focusDetail = false
 	if m.activeTab == t {
 		return m, nil
 	}

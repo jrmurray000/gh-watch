@@ -388,6 +388,28 @@ func TestScrollClampsAtBottomWithoutOvershoot(t *testing.T) {
 	if m.detailScroll != 0 {
 		t.Fatalf("expected ctrl+u to scroll detail back to 0, got %d", m.detailScroll)
 	}
+
+	// Space toggles focus between master and detail panes.
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	m = updated.(Model)
+	if !m.focusDetail {
+		t.Fatalf("expected Space to focus detail pane")
+	}
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m = updated.(Model)
+	if m.detailScroll != 2 || m.tabs[TabPRs].selected != 0 {
+		t.Fatalf("expected down in focused detail to scroll detail (got scroll=%d sel=%d)", m.detailScroll, m.tabs[TabPRs].selected)
+	}
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	m = updated.(Model)
+	if m.focusDetail {
+		t.Fatalf("expected second Space to return focus to master pane")
+	}
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m = updated.(Model)
+	if m.tabs[TabPRs].selected != 1 {
+		t.Fatalf("expected down in master pane to move selection to 1, got %d", m.tabs[TabPRs].selected)
+	}
 }
 
 func TestPollGenerationDeduplicationAnd422Pause(t *testing.T) {

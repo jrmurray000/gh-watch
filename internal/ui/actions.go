@@ -20,6 +20,7 @@ const (
 	actionMergeArm
 	actionMergeConfirm
 	actionMergeCancel
+	actionFocusDetail
 )
 
 type uiActionMsg struct {
@@ -67,6 +68,9 @@ func makeMouseHandler(regions []hitRegion, detailRect paneRect) func(tea.MouseMs
 			}
 			if act, ok := hitTest(regions, m.X, m.Y); ok {
 				return func() tea.Msg { return act }
+			}
+			if detailRect.contains(m.X, m.Y) {
+				return func() tea.Msg { return uiActionMsg{kind: actionFocusDetail} }
 			}
 		case tea.MouseWheelMsg:
 			delta := 0

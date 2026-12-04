@@ -100,6 +100,7 @@ type Model struct {
 
 	tabs         [3]tabState
 	detailScroll int
+	focusDetail  bool
 	rateLimit    gh.RateLimit
 
 	mergeArmedKey     string
