@@ -16,6 +16,8 @@ func TestResolveListPercent(t *testing.T) {
 		{"only detail set", 50, 0, 65, 35, false},
 		{"both sum to 100", 50, 40, 60, 40, false},
 		{"both do not sum to 100", 50, 40, 40, 0, true},
+		{"list below 20", 50, 10, 0, 0, true},
+		{"detail above 80", 50, 0, 90, 0, true},
 		{"negative flag", 50, -10, 0, 0, true},
 	}
 	for _, tc := range tests {

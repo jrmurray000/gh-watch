@@ -15,7 +15,10 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, warnings := config.Load()
+	for _, w := range warnings {
+		fmt.Fprintf(os.Stderr, "gh-watch: warning: %s\n", w)
+	}
 
 	var (
 		queryFlag        string
@@ -39,6 +42,10 @@ func main() {
 	flag.IntVar(&detailPercent, "detail-percent", 0, "Percentage of space for the detail pane (20-80, default: 50)")
 	flag.Parse()
 
+	if !config.ValidTab(tabFlag) {
+		fmt.Fprintf(os.Stderr, "gh-watch: invalid --tab %q (expected prs, issues, or actions)\n", tabFlag)
+		os.Exit(2)
+	}
 	if fastIntervalSecs > 0 {
 		cfg.FastIntervalSeconds = fastIntervalSecs
 	}
@@ -92,6 +99,12 @@ func main() {
 func resolveListPercent(defaultPct, listPct, detailPct int) (int, error) {
 	if listPct < 0 || detailPct < 0 {
 		return 0, fmt.Errorf("--list-percent and --detail-percent must be positive")
+	}
+	if listPct > 0 && (listPct < 20 || listPct > 80) {
+		return 0, fmt.Errorf("--list-percent (%d) must be between 20 and 80", listPct)
+	}
+	if detailPct > 0 && (detailPct < 20 || detailPct > 80) {
+		return 0, fmt.Errorf("--detail-percent (%d) must be between 20 and 80", detailPct)
 	}
 	if listPct > 0 && detailPct > 0 {
 		if listPct+detailPct != 100 {

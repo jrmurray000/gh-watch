@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,27 +44,48 @@ func Default() Config {
 	}
 }
 
+// ValidTab reports whether s is a recognized tab name ("prs", "issues", or "actions").
+func ValidTab(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "prs", "issues", "actions":
+		return true
+	default:
+		return false
+	}
+}
+
 // Load reads ~/.config/gh-watch/config.yml if present, falling back to Default.
-func Load() Config {
+// Any parse errors or invalid config values are returned as human-readable warnings.
+func Load() (Config, []string) {
 	cfg := Default()
+	var warnings []string
 
 	path := configPath()
 	if path == "" {
-		return cfg
+		return cfg, nil
 	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return cfg
+		if !os.IsNotExist(err) {
+			warnings = append(warnings, fmt.Sprintf("could not read %s: %v", path, err))
+		}
+		return cfg, warnings
 	}
 
 	var fileCfg Config
 	if err := yaml.Unmarshal(data, &fileCfg); err != nil {
-		return cfg
+		warnings = append(warnings, fmt.Sprintf("invalid YAML in %s: %v (using defaults)", path, err))
+		return cfg, warnings
 	}
 
 	if fileCfg.DefaultTab != "" {
-		cfg.DefaultTab = strings.ToLower(strings.TrimSpace(fileCfg.DefaultTab))
+		tab := strings.ToLower(strings.TrimSpace(fileCfg.DefaultTab))
+		if ValidTab(tab) {
+			cfg.DefaultTab = tab
+		} else {
+			warnings = append(warnings, fmt.Sprintf("%s: unknown default_tab %q (expected prs, issues, or actions)", path, fileCfg.DefaultTab))
+		}
 	}
 	if fileCfg.FastIntervalSeconds > 0 {
 		cfg.FastIntervalSeconds = fileCfg.FastIntervalSeconds
@@ -71,11 +93,20 @@ func Load() Config {
 	if fileCfg.IntervalSeconds > 0 {
 		cfg.IntervalSeconds = fileCfg.IntervalSeconds
 	}
-	if fileCfg.ListPercent > 0 {
+	if fileCfg.ListPercent != 0 {
+		if fileCfg.ListPercent < 20 || fileCfg.ListPercent > 80 {
+			warnings = append(warnings, fmt.Sprintf("%s: list_percent %d out of range 20-80 (clamping)", path, fileCfg.ListPercent))
+		}
 		cfg.ListPercent = fileCfg.ListPercent
 	}
 	if fileCfg.MergeMethod != "" {
-		cfg.MergeMethod = strings.ToLower(strings.TrimSpace(fileCfg.MergeMethod))
+		m := strings.ToLower(strings.TrimSpace(fileCfg.MergeMethod))
+		switch m {
+		case "merge", "squash", "rebase":
+			cfg.MergeMethod = m
+		default:
+			warnings = append(warnings, fmt.Sprintf("%s: unknown merge_method %q (expected merge, squash, or rebase)", path, fileCfg.MergeMethod))
+		}
 	}
 	if len(fileCfg.RepoMergeMethods) > 0 {
 		cfg.RepoMergeMethods = make(map[string]string, len(fileCfg.RepoMergeMethods))
@@ -86,7 +117,7 @@ func Load() Config {
 	if len(fileCfg.Presets) > 0 {
 		cfg.Presets = fileCfg.Presets
 	}
-	return cfg
+	return cfg, warnings
 }
 
 func configPath() string {
