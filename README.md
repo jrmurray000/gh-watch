@@ -61,7 +61,7 @@ Flags:
 | Left-click row | `j` / `k` / `↑` / `↓` | Select item (updates Detail pane) |
 | Scroll over list / detail | `J` / `K` / `PgUp` / `PgDn` | Scroll list or detail pane independently |
 | Left-click `[Open ↗]` or check/job | `Enter` / `o` | Open in browser |
-| Left-click `[Merge]` → `[Confirm?]` | `Esc` to cancel | Merge a Ready-to-merge PR |
+| Left-click `[Merge]` → `[Confirm?]` | `m` to arm, `m`/`y` to confirm, `Esc` to cancel | Merge a Ready-to-merge PR |
 | Left-click filter bar | `/` | Edit faceted search query (`Enter` apply, `Esc` cancel) |
 | Left-click `[▾]` | `p` | Open saved filter presets |
 | Left-click `↻ Xs ago` in footer | `r` | Manual refresh |

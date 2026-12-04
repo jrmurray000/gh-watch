@@ -95,6 +95,17 @@ type prMergedMsg struct {
 	err    error
 }
 
+type mergeDisarmMsg struct {
+	key string
+	at  time.Time
+}
+
+type repoMergeSettingsMsg struct {
+	repo     string
+	settings gh.RepoMergeSettings
+	err      error
+}
+
 // Model is the root Bubble Tea v2 model for gh-watch.
 type Model struct {
 	client      *gh.Client
@@ -130,10 +141,12 @@ type Model struct {
 	scrollOff    map[Tab]int
 	detailScroll int
 
-	mergeArmedKey string
-	mergingKey    string
-	mergedKeys    map[string]bool
-	statusNotice  string
+	mergeArmedKey     string
+	mergeArmedAt      time.Time
+	mergingKey        string
+	mergedKeys        map[string]bool
+	repoMergeSettings map[string]gh.RepoMergeSettings
+	statusNotice      string
 
 	pollGen      map[Tab]int
 	spinnerFrame int
@@ -157,10 +170,11 @@ func NewModel(opts Options) Model {
 		activeTab:   opts.InitialTab,
 		query:       opts.InitialQuery,
 		filterInput: ti,
-		selectedIdx: map[Tab]int{TabPRs: 0, TabIssues: 0, TabActions: 0},
-		scrollOff:   map[Tab]int{TabPRs: 0, TabIssues: 0, TabActions: 0},
-		mergedKeys:  make(map[string]bool),
-		pollGen:     map[Tab]int{TabPRs: 1, TabIssues: 1, TabActions: 1},
+		selectedIdx:       map[Tab]int{TabPRs: 0, TabIssues: 0, TabActions: 0},
+		scrollOff:         map[Tab]int{TabPRs: 0, TabIssues: 0, TabActions: 0},
+		mergedKeys:        make(map[string]bool),
+		repoMergeSettings: make(map[string]gh.RepoMergeSettings),
+		pollGen:           map[Tab]int{TabPRs: 1, TabIssues: 1, TabActions: 1},
 		rateLimit:   opts.Client.RateLimit(),
 	}
 	if opts.CurrentRepo != "" {
@@ -235,7 +249,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clampSelection(TabPRs)
 			m.ensureDefaultSelectedRepo()
 		}
-		return m, m.batchWithSpinner(m.scheduleNextPoll(TabPRs))
+		var cmds []tea.Cmd
+		cmds = append(cmds, m.scheduleNextPoll(TabPRs))
+		if idx := m.selectedIdx[TabPRs]; idx >= 0 && idx < len(m.prs) {
+			if rc := m.ensureRepoMergeSettingsCmd(m.prs[idx].Repo); rc != nil {
+				cmds = append(cmds, rc)
+			}
+		}
+		return m, m.batchWithSpinner(tea.Batch(cmds...))
 
 	case issuesLoadedMsg:
 		m.loadingIssues = false
@@ -335,6 +356,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadingPRs = true
 		m.loadingActions = true
 		return m, m.batchWithSpinner(tea.Batch(m.fetchPRsCmd(), m.fetchActionsCmd()))
+
+	case mergeDisarmMsg:
+		if m.mergeArmedKey == msg.key && m.mergeArmedAt.Equal(msg.at) {
+			m.mergeArmedKey = ""
+		}
+		return m, nil
+
+	case repoMergeSettingsMsg:
+		if msg.err == nil && msg.repo != "" {
+			m.repoMergeSettings[strings.ToLower(msg.repo)] = msg.settings
+		}
+		return m, nil
 	}
 
 	if m.filterActive {
@@ -420,6 +453,28 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.filterInput.Focus()
 	case "r":
 		return m.refreshActive()
+	case "m":
+		if m.activeTab == TabPRs {
+			idx := m.selectedIdx[TabPRs]
+			if idx >= 0 && idx < len(m.prs) {
+				pr := m.prs[idx]
+				if _, _, ready := m.prMergeabilitySummary(pr); ready {
+					if m.mergeArmedKey == pr.Key() {
+						return m.confirmMergePR(pr.Key(), false)
+					}
+					return m.armMergePR(pr.Key())
+				}
+			}
+		}
+		return m, nil
+	case "y":
+		if m.activeTab == TabPRs && m.mergeArmedKey != "" {
+			idx := m.selectedIdx[TabPRs]
+			if idx >= 0 && idx < len(m.prs) && m.prs[idx].Key() == m.mergeArmedKey {
+				return m.confirmMergePR(m.mergeArmedKey, false)
+			}
+		}
+		return m, nil
 	case "p":
 		m.repoMenuOpen = false
 		m.presetMenuOpen = !m.presetMenuOpen
@@ -483,14 +538,12 @@ func (m Model) handleAction(act uiActionMsg) (tea.Model, tea.Cmd) {
 		m.scrollDetailBy(act.index)
 		return m, nil
 	case actionMergeArm:
-		m.mergeArmedKey = act.key
-		m.statusNotice = ""
-		return m, nil
+		return m.armMergePR(act.key)
 	case actionMergeCancel:
 		m.mergeArmedKey = ""
 		return m, nil
 	case actionMergeConfirm:
-		return m.confirmMergePR(act.key)
+		return m.confirmMergePR(act.key, true)
 	}
 	return m, nil
 }
@@ -567,6 +620,11 @@ func (m Model) selectItem(idx int) (Model, tea.Cmd) {
 	// If selecting an Actions run whose jobs haven't been loaded yet, fetch them immediately.
 	if m.activeTab == TabActions && idx < len(m.actions) && !m.actions[idx].JobsLoaded {
 		return m, m.fetchRunJobsCmd(m.actions[idx])
+	}
+	if m.activeTab == TabPRs && idx < len(m.prs) {
+		if cmd := m.ensureRepoMergeSettingsCmd(m.prs[idx].Repo); cmd != nil {
+			return m, cmd
+		}
 	}
 	return m, nil
 }
@@ -766,8 +824,90 @@ func (m Model) needsSpinner() bool {
 		gh.HasActivePRChecks(m.prs) || gh.HasActiveWorkflowRuns(m.actions)
 }
 
-func (m Model) confirmMergePR(key string) (Model, tea.Cmd) {
+const (
+	mergeDoubleClickGuard = 400 * time.Millisecond
+	mergeAutoDisarmDelay  = 6 * time.Second
+)
+
+func (m Model) armMergePR(key string) (Model, tea.Cmd) {
+	now := time.Now()
+	m.mergeArmedKey = key
+	m.mergeArmedAt = now
+	m.statusNotice = ""
+	disarm := tea.Tick(mergeAutoDisarmDelay, func(time.Time) tea.Msg {
+		return mergeDisarmMsg{key: key, at: now}
+	})
+	for _, pr := range m.prs {
+		if pr.Key() == key {
+			if fetchCmd := m.ensureRepoMergeSettingsCmd(pr.Repo); fetchCmd != nil {
+				return m, tea.Batch(disarm, fetchCmd)
+			}
+			break
+		}
+	}
+	return m, disarm
+}
+
+func (m Model) ensureRepoMergeSettingsCmd(repo string) tea.Cmd {
+	if !gh.ValidRepo(repo) {
+		return nil
+	}
+	if _, ok := m.repoMergeSettings[strings.ToLower(repo)]; ok {
+		return nil
+	}
+	client := m.client
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		s, err := client.GetRepoMergeSettings(ctx, repo)
+		return repoMergeSettingsMsg{repo: repo, settings: s, err: err}
+	}
+}
+
+func (m Model) mergeMethodForRepo(repo string) (method, label string) {
+	settings, hasSettings := m.repoMergeSettings[strings.ToLower(repo)]
+	allowed := func(meth string) bool {
+		if !hasSettings {
+			return true
+		}
+		switch meth {
+		case "merge":
+			return settings.AllowMergeCommit
+		case "squash":
+			return settings.AllowSquashMerge
+		case "rebase":
+			return settings.AllowRebaseMerge
+		default:
+			return false
+		}
+	}
+	labelFor := func(meth string) string {
+		switch meth {
+		case "squash":
+			return "Squash"
+		case "rebase":
+			return "Rebase"
+		default:
+			return "Merge"
+		}
+	}
+
+	if pref := m.cfg.PreferredMergeMethod(repo); pref != "" && allowed(pref) {
+		return pref, labelFor(pref)
+	}
+	for _, cand := range []string{"merge", "squash", "rebase"} {
+		if allowed(cand) {
+			return cand, labelFor(cand)
+		}
+	}
+	return "merge", "Merge"
+}
+
+func (m Model) confirmMergePR(key string, fromMouse bool) (Model, tea.Cmd) {
 	if m.mergingKey != "" {
+		return m, nil
+	}
+	if fromMouse && !m.mergeArmedAt.IsZero() && time.Since(m.mergeArmedAt) < mergeDoubleClickGuard {
 		return m, nil
 	}
 	for _, pr := range m.prs {
@@ -775,10 +915,11 @@ func (m Model) confirmMergePR(key string) (Model, tea.Cmd) {
 			m.mergeArmedKey = ""
 			m.mergingKey = key
 			client := m.client
+			method, _ := m.mergeMethodForRepo(pr.Repo)
 			return m, m.batchWithSpinner(func() tea.Msg {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
-				err := client.MergePR(ctx, pr.Repo, pr.Number, pr.HeadSHA, "")
+				err := client.MergePR(ctx, pr.Repo, pr.Number, pr.HeadSHA, method)
 				return prMergedMsg{prKey: key, number: pr.Number, err: err}
 			})
 		}

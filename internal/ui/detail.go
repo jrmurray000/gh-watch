@@ -216,6 +216,7 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 	prKey := pr.Key()
 
 	if ready {
+		_, mergeLabel := m.mergeMethodForRepo(pr.Repo)
 		var rightCtrl string
 		var rightW int
 		switch {
@@ -223,13 +224,17 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 			rightCtrl = throbberGlyph(m.spinnerFrame) + " " + styleMuted.Render("Merging…")
 			rightW = lipgloss.Width(rightCtrl)
 		case m.mergeArmedKey == prKey:
+			// Place Cancel in Merge's exact right-hand slot so double-clicking Merge
+			// lands on Cancel instead of accidentally confirming the merge.
+			mergeW := lipgloss.Width(styleMergeBtn.Render(mergeLabel))
 			confirmBtn := styleConfirmBtn.Render("Confirm?")
-			cancelBtn := styleCancelBtn.Render("✕")
+			cancelInner := padCenterStyled("✕", max(1, mergeW-2))
+			cancelBtn := styleCancelBtn.Render(cancelInner)
 			confirmW := lipgloss.Width(confirmBtn)
 			cancelW := lipgloss.Width(cancelBtn)
 			rightCtrl = confirmBtn + " " + cancelBtn
 			rightW = confirmW + 1 + cancelW
-			btnStartX := 2 + innerW - rightW - 1 // " │" (2) + innerW - rightW - 1 trailing space
+			btnStartX := 2 + innerW - rightW - 1
 			summaryRegs = append(summaryRegs,
 				hitRegion{
 					x0: btnStartX, x1: btnStartX + confirmW,
@@ -241,7 +246,7 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 				},
 			)
 		default:
-			mergeBtn := styleMergeBtn.Render("Merge")
+			mergeBtn := styleMergeBtn.Render(mergeLabel)
 			rightW = lipgloss.Width(mergeBtn)
 			rightCtrl = mergeBtn
 			btnStartX := 2 + innerW - rightW - 1
@@ -343,10 +348,8 @@ func (m Model) prMergeabilitySummary(pr gh.PullRequest) (string, string, bool) {
 	case "blocked":
 		return styleYellow.Render("○"), styleYellow.Render("Merge blocked"), false
 	default:
-		if !pr.Enriched {
-			return throbberGlyph(m.spinnerFrame), styleMuted.Render("Checking mergeability…"), false
-		}
-		return styleGreen.Render("✓"), styleBold.Render("Ready to merge"), true
+		// "" or "unknown": GitHub is still computing mergeability in the background.
+		return throbberGlyph(m.spinnerFrame), styleMuted.Render("Checking mergeability…"), false
 	}
 }
 

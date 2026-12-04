@@ -18,11 +18,13 @@ type Preset struct {
 // Config holds user preferences loaded from ~/.config/gh-watch/config.yml
 // merged with defaults and CLI flag overrides.
 type Config struct {
-	DefaultTab          string   `yaml:"default_tab"`
-	FastIntervalSeconds int      `yaml:"fast_interval_seconds"`
-	IntervalSeconds     int      `yaml:"interval_seconds"`
-	ListPercent         int      `yaml:"list_percent"`
-	Presets             []Preset `yaml:"presets"`
+	DefaultTab          string            `yaml:"default_tab"`
+	FastIntervalSeconds int               `yaml:"fast_interval_seconds"`
+	IntervalSeconds     int               `yaml:"interval_seconds"`
+	ListPercent         int               `yaml:"list_percent"`
+	MergeMethod         string            `yaml:"merge_method"`
+	RepoMergeMethods    map[string]string `yaml:"repo_merge_methods"`
+	Presets             []Preset          `yaml:"presets"`
 }
 
 // Default returns sensible out-of-the-box settings.
@@ -72,6 +74,15 @@ func Load() Config {
 	if fileCfg.ListPercent > 0 {
 		cfg.ListPercent = fileCfg.ListPercent
 	}
+	if fileCfg.MergeMethod != "" {
+		cfg.MergeMethod = strings.ToLower(strings.TrimSpace(fileCfg.MergeMethod))
+	}
+	if len(fileCfg.RepoMergeMethods) > 0 {
+		cfg.RepoMergeMethods = make(map[string]string, len(fileCfg.RepoMergeMethods))
+		for k, v := range fileCfg.RepoMergeMethods {
+			cfg.RepoMergeMethods[strings.ToLower(strings.TrimSpace(k))] = strings.ToLower(strings.TrimSpace(v))
+		}
+	}
 	if len(fileCfg.Presets) > 0 {
 		cfg.Presets = fileCfg.Presets
 	}
@@ -117,6 +128,17 @@ func (c Config) ListPct() int {
 		return 80
 	}
 	return c.ListPercent
+}
+
+// PreferredMergeMethod returns the user-configured merge method for repo (or global fallback),
+// or "" if none is configured.
+func (c Config) PreferredMergeMethod(repo string) string {
+	if repo != "" && len(c.RepoMergeMethods) > 0 {
+		if m := c.RepoMergeMethods[strings.ToLower(strings.TrimSpace(repo))]; m != "" {
+			return m
+		}
+	}
+	return c.MergeMethod
 }
 
 // ExpandPreset replaces {{current}} with the detected repository (owner/name).
