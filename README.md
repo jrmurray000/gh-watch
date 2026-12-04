@@ -10,7 +10,7 @@ A lightweight, mouse-friendly terminal UI for watching live **GitHub Pull Reques
   - **PRs:** GitHub-style mergeability summary card (`Checks` / `Comments` / `Approvals` bars + inline `Merge` button with confirmation when ready to merge), reviews, clickable check-runs, and PR description.
   - **Issues:** State, labels, assignees, milestone, and wrapped issue description.
   - **Actions:** Run metadata, clickable jobs with step counts, and step-level breakdown for active/failing jobs.
-- **Fast live polling without burning rate limits:** Uses GitHub's REST API with `ETag` / `If-None-Match` conditional caching (`304 Not Modified` costs 0 quota) and adaptive polling intervals (fast polling while CI/Actions are running, slower when idle, automatic backoff if quota gets low).
+- **Fast live polling without burning rate limits:** Core REST endpoints (PR details, check-runs, commit statuses, reviews, Actions runs/jobs) use `ETag` / `If-None-Match` conditional caching (`304 Not Modified` costs 0 core quota), while `/search/issues` respects GitHub's 30 req/min search quota with adaptive intervals, `Retry-After` handling, and automatic low-quota / error backoff.
 - **Faceted search:** Driven by standard GitHub search qualifiers (`repo:owner/name is:open`, `author:@me`, `review-requested:@me`, etc.) with saved presets.
 - **Actions repo selector:** Automatically follows `repo:` in your filter, or shows a clickable repo picker on the Actions tab when viewing cross-repo queries.
 
