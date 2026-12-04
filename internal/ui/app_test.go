@@ -374,3 +374,115 @@ func TestScrollClampsAtBottomWithoutOvershoot(t *testing.T) {
 		t.Fatalf("expected master scroll clamped to 0 when all 2 PRs fit, got %d", m.tabs[TabPRs].scroll)
 	}
 }
+
+func TestPollGenerationDeduplicationAnd422Pause(t *testing.T) {
+	m := newTestModel()
+	oldGen := m.tabs[TabPRs].gen
+
+	// User triggers a manual refresh while an older fetch is still in flight.
+	updated, _ := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	m = updated.(Model)
+	if m.tabs[TabPRs].gen != oldGen+1 {
+		t.Fatalf("expected gen to increment on refresh: got %d, want %d", m.tabs[TabPRs].gen, oldGen+1)
+	}
+
+	// Stale fetch from oldGen arrives: must be ignored and schedule NO timer loop.
+	updated, cmd := m.Update(prsLoadedMsg{gen: oldGen, query: m.query, prs: m.prs})
+	m = updated.(Model)
+	if cmd != nil {
+		t.Fatalf("expected nil cmd for stale poll generation, got non-nil cmd")
+	}
+
+	// Merge also bumps PRs and Actions poll generations so no duplicate loops are spawned.
+	prGenBefore := m.tabs[TabPRs].gen
+	actGenBefore := m.tabs[TabActions].gen
+	updated, _ = m.Update(prMergedMsg{prKey: "acme/app#102", number: 102})
+	m = updated.(Model)
+	if m.tabs[TabPRs].gen <= prGenBefore || m.tabs[TabActions].gen <= actGenBefore {
+		t.Fatalf("expected prMergedMsg to bump PRs and Actions poll generations")
+	}
+
+	// 422 APIError pauses polling on that tab until query changes.
+	updated, _ = m.Update(prsLoadedMsg{
+		gen:   m.tabs[TabPRs].gen,
+		query: m.query,
+		err:   &gh.APIError{StatusCode: 422, Message: "Validation Failed"},
+	})
+	m = updated.(Model)
+	if next := m.scheduleNextPoll(TabPRs); next != nil {
+		t.Fatalf("expected polling to pause on 422 invalid query")
+	}
+}
+
+func TestPRMergeabilitySummaryTable(t *testing.T) {
+	m := newTestModel()
+	m.mergedKeys["acme/app#999"] = true
+
+	tests := []struct {
+		name      string
+		pr        gh.PullRequest
+		wantText  string
+		wantReady bool
+	}{
+		{"merged key", gh.PullRequest{Repo: "acme/app", Number: 999, MergeableState: "clean", Enriched: true}, "Merged", false},
+		{"closed state", gh.PullRequest{Repo: "acme/app", Number: 1, State: "closed", MergeableState: "clean", Enriched: true}, "Closed", false},
+		{"draft", gh.PullRequest{Repo: "acme/app", Number: 2, Draft: true, MergeableState: "clean", Enriched: true}, "Draft", false},
+		{"dirty conflicts", gh.PullRequest{Repo: "acme/app", Number: 3, MergeableState: "dirty", Enriched: true}, "Merge conflicts", false},
+		{"changes requested", gh.PullRequest{Repo: "acme/app", Number: 4, MergeableState: "clean", Enriched: true, Reviews: []gh.Review{{Author: "a", State: "CHANGES_REQUESTED"}}}, "Changes requested", false},
+		{"checks failing", gh.PullRequest{Repo: "acme/app", Number: 5, MergeableState: "clean", Enriched: true, Checks: []gh.CheckRun{{Name: "ci", Status: "completed", Conclusion: "failure"}}}, "Checks failing", false},
+		{"checks pending", gh.PullRequest{Repo: "acme/app", Number: 6, MergeableState: "clean", Enriched: true, Checks: []gh.CheckRun{{Name: "ci", Status: "in_progress"}}}, "Checks running", false},
+		{"unknown state", gh.PullRequest{Repo: "acme/app", Number: 7, MergeableState: "unknown", Enriched: true}, "Checking mergeability", false},
+		{"empty state", gh.PullRequest{Repo: "acme/app", Number: 8, MergeableState: "", Enriched: true}, "Checking mergeability", false},
+		{"blocked", gh.PullRequest{Repo: "acme/app", Number: 9, MergeableState: "blocked", Enriched: true}, "Merge blocked", false},
+		{"behind", gh.PullRequest{Repo: "acme/app", Number: 10, MergeableState: "behind", Enriched: true}, "Branch out of date", false},
+		{"clean ready", gh.PullRequest{Repo: "acme/app", Number: 11, MergeableState: "clean", Enriched: true}, "Ready to merge", true},
+		{"has_hooks ready", gh.PullRequest{Repo: "acme/app", Number: 12, MergeableState: "has_hooks", Enriched: true}, "Ready to merge", true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, text, ready := m.prMergeabilitySummary(tc.pr)
+			plain := ansi.Strip(text)
+			if ready != tc.wantReady {
+				t.Errorf("ready = %v, want %v (text=%q)", ready, tc.wantReady, plain)
+			}
+			if !strings.Contains(plain, tc.wantText) {
+				t.Errorf("text = %q, want substring %q", plain, tc.wantText)
+			}
+		})
+	}
+}
+
+func TestPerTabErrorsAndMergeMethodAndKeyboardMerge(t *testing.T) {
+	m := newTestModel()
+	m.tabs[TabPRs].err = "pr fetch boom"
+
+	// Issues succeeding must NOT clear PRs tab error.
+	updated, _ := m.Update(issuesLoadedMsg{gen: m.tabs[TabIssues].gen, query: m.query, issues: nil})
+	m = updated.(Model)
+	if m.tabs[TabPRs].err != "pr fetch boom" {
+		t.Fatalf("expected PRs error to survive Issues success, got %q", m.tabs[TabPRs].err)
+	}
+
+	// Repo allowing only squash selects squash + "Squash" label.
+	m.repoMergeSettings["acme/app"] = gh.RepoMergeSettings{AllowMergeCommit: false, AllowSquashMerge: true, AllowRebaseMerge: false}
+	method, label := m.mergeMethodForRepo("acme/app")
+	if method != "squash" || label != "Squash" {
+		t.Fatalf("expected squash/Squash, got %q/%q", method, label)
+	}
+
+	// Keyboard 'm' arms merge on a ready PR.
+	m.prs[1].MergeableState = "clean"
+	m.tabs[TabPRs].selected = 1
+	updated, _ = m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	m = updated.(Model)
+	if m.mergeArmedKey != "acme/app#102" {
+		t.Fatalf("expected 'm' key to arm merge, got %q", m.mergeArmedKey)
+	}
+
+	// highlightRow re-applies background after background-only reset (\x1b[49m).
+	highlighted := highlightRow(" hello\x1b[49mworld", 20)
+	if strings.Contains(highlighted, "\x1b[49m") {
+		t.Fatalf("expected highlightRow to replace \\x1b[49m with selection background")
+	}
+}
