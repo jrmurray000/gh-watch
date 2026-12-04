@@ -17,19 +17,19 @@ func (m Model) renderDetailPane(w int) []renderedLine {
 	}
 	switch m.activeTab {
 	case TabPRs:
-		idx := m.selectedIdx[TabPRs]
+		idx := m.tabs[TabPRs].selected
 		if idx < 0 || idx >= len(m.prs) {
 			return []renderedLine{{text: styleMuted.Render(" Select a pull request to view details.")}}
 		}
 		return m.renderPRDetailPane(m.prs[idx], w)
 	case TabIssues:
-		idx := m.selectedIdx[TabIssues]
+		idx := m.tabs[TabIssues].selected
 		if idx < 0 || idx >= len(m.issues) {
 			return []renderedLine{{text: styleMuted.Render(" Select an issue to view details.")}}
 		}
 		return m.renderIssueDetailPane(m.issues[idx], w)
 	case TabActions:
-		idx := m.selectedIdx[TabActions]
+		idx := m.tabs[TabActions].selected
 		if idx < 0 || idx >= len(m.actions) {
 			return []renderedLine{{text: styleMuted.Render(" Select a workflow run to view details.")}}
 		}

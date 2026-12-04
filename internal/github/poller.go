@@ -56,10 +56,10 @@ func HasActiveWorkflowRuns(runs []WorkflowRun) bool {
 	return false
 }
 
-// FetchPRs searches for PRs matching query and concurrently enriches the top open PRs
-// with check-runs, reviews, and mergeability (using ETag-cached REST calls).
+// FetchPRs searches for up to maxEnrichPRs PRs matching query and concurrently enriches
+// every returned PR with check-runs, commit statuses, reviews, and mergeability.
 func (c *Client) FetchPRs(ctx context.Context, query string) ([]PullRequest, RateLimit, error) {
-	prs, _, err := c.SearchPRs(ctx, query, 25)
+	prs, _, err := c.SearchPRs(ctx, query, maxEnrichPRs)
 	if err != nil {
 		return nil, c.RateLimit(), err
 	}

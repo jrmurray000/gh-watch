@@ -1,0 +1,251 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/mattn/go-runewidth"
+
+	gh "github.com/jrmurray000/gh-watch/internal/github"
+)
+
+func (m Model) renderMasterList(w int) []renderedLine {
+	switch m.activeTab {
+	case TabPRs:
+		return m.renderPRList(w)
+	case TabIssues:
+		return m.renderIssueList(w)
+	case TabActions:
+		return m.renderActionsList(w)
+	default:
+		return nil
+	}
+}
+
+func (m Model) renderPRList(w int) []renderedLine {
+	if len(m.prs) == 0 {
+		if m.tabs[TabPRs].loading {
+			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading pull requests…", w-3))}}
+		}
+		return []renderedLine{{text: styleMuted.Render(" " + truncate("No pull requests match filter.", w-1))}}
+	}
+
+	const (
+		revColW = 3
+		ciColW  = 3
+		ageColW = 5
+	)
+	showAge := w >= 52
+	rightW := 0
+	if showAge {
+		rightW = ageColW
+	}
+	leftW := 1 + revColW + ciColW + 1
+	titleColW := max(6, w-leftW-rightW)
+
+	crossRepo := len(m.queryRepos) != 1
+	var lines []renderedLine
+	for i, pr := range m.prs {
+		isSel := i == m.tabs[TabPRs].selected
+
+		revGlyph := m.prReviewGlyph(pr)
+		ciGlyph := m.prCIGlyph(pr)
+
+		prefix := fmt.Sprintf("#%d ", pr.Number)
+		if crossRepo && w >= 60 && pr.Repo != "" {
+			prefix = shortRepo(pr.Repo) + "#" + fmt.Sprintf("%d ", pr.Number)
+		}
+
+		titleMax := max(4, titleColW-runewidth.StringWidth(prefix))
+		title := padRight(pr.Title, titleMax)
+		titleStyle := styleText
+		if pr.Draft {
+			titleStyle = styleMuted
+		}
+		if isSel {
+			titleStyle = styleSelTitle
+		}
+
+		rowText := " " +
+			padCenterStyled(revGlyph, revColW) +
+			padCenterStyled(ciGlyph, ciColW) +
+			" " +
+			styleMuted.Render(prefix) +
+			titleStyle.Render(title)
+		if showAge {
+			rowText += padLeftStyled(styleMuted.Render(formatAge(pr.UpdatedAt))+" ", ageColW)
+		}
+		if isSel {
+			rowText = highlightRow(rowText, w)
+		}
+
+		lines = append(lines, renderedLine{
+			text: rowText,
+			regions: []hitRegion{{
+				x0: 0, x1: w,
+				action: uiActionMsg{kind: actionSelectItem, index: i, key: pr.Key()},
+			}},
+		})
+	}
+	return lines
+}
+
+func (m Model) renderIssueList(w int) []renderedLine {
+	if len(m.issues) == 0 {
+		if m.tabs[TabIssues].loading {
+			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading issues…", w-3))}}
+		}
+		return []renderedLine{{text: styleMuted.Render(" " + truncate("No issues match filter.", w-1))}}
+	}
+
+	const (
+		stateColW = 3
+		ageColW   = 5
+	)
+	leftW := 1 + stateColW + 1
+	titleColW := max(6, w-leftW-ageColW)
+
+	crossRepo := len(m.queryRepos) != 1
+	var lines []renderedLine
+	for i, is := range m.issues {
+		isSel := i == m.tabs[TabIssues].selected
+
+		glyph := styleGreen.Render("●")
+		if is.State == "closed" {
+			glyph = styleMuted.Render("✓")
+		}
+		prefix := fmt.Sprintf("#%d ", is.Number)
+		if crossRepo && w >= 60 && is.Repo != "" {
+			prefix = shortRepo(is.Repo) + "#" + fmt.Sprintf("%d ", is.Number)
+		}
+		titleMax := max(4, titleColW-runewidth.StringWidth(prefix))
+		title := padRight(is.Title, titleMax)
+
+		titleStyle := styleText
+		if isSel {
+			titleStyle = styleSelTitle
+		}
+		rowText := " " +
+			padCenterStyled(glyph, stateColW) +
+			" " +
+			styleMuted.Render(prefix) +
+			titleStyle.Render(title) +
+			padLeftStyled(styleMuted.Render(formatAge(is.UpdatedAt))+" ", ageColW)
+		if isSel {
+			rowText = highlightRow(rowText, w)
+		}
+
+		lines = append(lines, renderedLine{
+			text: rowText,
+			regions: []hitRegion{{
+				x0: 0, x1: w,
+				action: uiActionMsg{kind: actionSelectItem, index: i, key: is.Key()},
+			}},
+		})
+	}
+	return lines
+}
+
+func (m Model) renderActionsList(w int) []renderedLine {
+	if len(m.actionsRepos()) == 0 {
+		return []renderedLine{{
+			text: styleMuted.Render(" " + truncate("Select a repo above or add repo:owner/name", w-1)),
+		}}
+	}
+	if len(m.actions) == 0 {
+		if m.tabs[TabActions].loading {
+			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading workflow runs…", w-3))}}
+		}
+		return []renderedLine{{text: styleMuted.Render(" " + truncate("No workflow runs found.", w-1))}}
+	}
+
+	const (
+		ciColW  = 3
+		durColW = 6
+	)
+	leftW := 1 + ciColW + 1
+	titleColW := max(6, w-leftW-durColW)
+
+	var lines []renderedLine
+	for i, run := range m.actions {
+		isSel := i == m.tabs[TabActions].selected
+
+		glyph := m.ciGlyph(run.AggregateStatus())
+		age := formatAge(run.UpdatedAt)
+		if run.AggregateStatus() == gh.CIPending {
+			age = formatDuration(run.CreatedAt, time.Time{})
+		}
+
+		label := run.Name
+		if run.HeadBranch != "" {
+			label = fmt.Sprintf("%s (%s)", run.Name, run.HeadBranch)
+		}
+		title := padRight(label, titleColW)
+
+		titleStyle := styleText
+		if isSel {
+			titleStyle = styleSelTitle
+		}
+		rowText := " " +
+			padCenterStyled(glyph, ciColW) +
+			" " +
+			titleStyle.Render(title) +
+			padLeftStyled(styleMuted.Render(age)+" ", durColW)
+		if isSel {
+			rowText = highlightRow(rowText, w)
+		}
+
+		lines = append(lines, renderedLine{
+			text: rowText,
+			regions: []hitRegion{{
+				x0: 0, x1: w,
+				action: uiActionMsg{kind: actionSelectItem, index: i, key: run.Key()},
+			}},
+		})
+	}
+	return lines
+}
+
+func (m Model) prCIGlyph(pr gh.PullRequest) string {
+	if pr.Draft {
+		return styleMuted.Render("○")
+	}
+	return m.ciGlyph(pr.CIState())
+}
+
+func (m Model) ciGlyph(st gh.CIStatus) string {
+	switch st {
+	case gh.CIPending:
+		return throbberGlyph(m.spinnerFrame)
+	case gh.CISuccess:
+		return styleGreen.Render("✓")
+	case gh.CIFailure:
+		return styleRed.Render("✗")
+	default:
+		return styleMuted.Render("○")
+	}
+}
+
+func (m Model) prReviewGlyph(pr gh.PullRequest) string {
+	if pr.MergeableState == "dirty" {
+		return styleRed.Render("!")
+	}
+	switch pr.ReviewState() {
+	case gh.ReviewApproved:
+		return styleGreen.Render("✓")
+	case gh.ReviewChangesRequested:
+		return styleRed.Render("!")
+	case gh.ReviewPending:
+		return styleYellow.Render("○")
+	default:
+		return styleMuted.Render("·")
+	}
+}
+
+func shortRepo(repo string) string {
+	if idx := strings.Index(repo, "/"); idx >= 0 && idx+1 < len(repo) {
+		return repo[idx+1:]
+	}
+	return repo
+}

@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jrmurray000/gh-watch/internal/config"
 	gh "github.com/jrmurray000/gh-watch/internal/github"
@@ -79,7 +80,7 @@ func TestNarrowTopBottomMasterDetail(t *testing.T) {
 	// Detail pane should be visible below the master list with [Open ↗] for PR #101.
 	foundOpen := false
 	for y, line := range lines {
-		if idx := strings.Index(stripBasicANSI(line), "Open ↗"); idx >= 0 {
+		if idx := strings.Index(ansi.Strip(line), "Open ↗"); idx >= 0 {
 			c := v.OnMouse(tea.MouseClickMsg{X: idx + 1, Y: y, Button: tea.MouseLeft})
 			if c != nil {
 				if act, ok := c().(uiActionMsg); ok && act.kind == actionOpenURL && act.value == "https://github.com/acme/app/pull/101" {
@@ -100,8 +101,8 @@ func TestNarrowTopBottomMasterDetail(t *testing.T) {
 	}
 	updated, _ := m.Update(cmd())
 	m = updated.(Model)
-	if m.selectedIdx[TabPRs] != 1 {
-		t.Fatalf("expected selectedIdx[TabPRs] = 1, got %d", m.selectedIdx[TabPRs])
+	if m.tabs[TabPRs].selected != 1 {
+		t.Fatalf("expected tabs[TabPRs].selected = 1, got %d", m.tabs[TabPRs].selected)
 	}
 }
 
@@ -122,7 +123,7 @@ func TestWideLeftRightMasterDetailAndWheelRouting(t *testing.T) {
 	m.cfg.ListPercent = 30
 	v30 := m.View()
 	lines30 := strings.Split(v30.Content, "\n")
-	plainRow4 := stripBasicANSI(lines30[4])
+	plainRow4 := ansi.Strip(lines30[4])
 	if !strings.HasPrefix(plainRow4, "▎") {
 		t.Fatalf("expected active row indicator '▎' on selected row, got %q", plainRow4)
 	}
@@ -224,6 +225,7 @@ func TestRichIssueAndActionsDetailPanes(t *testing.T) {
 func TestActionsRepoSelectorWhenNoRepoInQuery(t *testing.T) {
 	m := newTestModel()
 	m.query = "is:open author:@me"
+	m.queryRepos = nil
 	m.activeTab = TabActions
 	m.selectedRepo = "acme/app"
 
@@ -235,7 +237,7 @@ func TestActionsRepoSelectorWhenNoRepoInQuery(t *testing.T) {
 
 func TestFooterRelativeTimeAndClickRefresh(t *testing.T) {
 	m := newTestModel()
-	m.lastSync = time.Now().Add(-12 * time.Second)
+	m.tabs[TabPRs].lastSync = time.Now().Add(-12 * time.Second)
 
 	v := m.View()
 	lines := strings.Split(v.Content, "\n")
@@ -289,7 +291,7 @@ func TestMergeButtonOnlyOnReadyPRAndConfirmFlow(t *testing.T) {
 
 	// Select PR #102 (clean, ready to merge) -> should show clickable Merge button.
 	m.prs[1].MergeableState = "clean"
-	m.selectedIdx[TabPRs] = 1
+	m.tabs[TabPRs].selected = 1
 	vReady := m.View()
 	if !strings.Contains(vReady.Content, "Ready to merge") || !strings.Contains(vReady.Content, "Merge") {
 		t.Fatalf("expected Ready to merge + Merge button for PR #102, got:\n%s", vReady.Content)
@@ -298,7 +300,7 @@ func TestMergeButtonOnlyOnReadyPRAndConfirmFlow(t *testing.T) {
 	// Find and click the Merge button -> should arm confirmation (Confirm? + ✕).
 	var armCmd tea.Cmd
 	for y, line := range strings.Split(vReady.Content, "\n") {
-		plain := stripBasicANSI(line)
+		plain := ansi.Strip(line)
 		if idx := strings.Index(plain, " Merge "); idx >= 0 {
 			before := plain[:idx+2]
 			armCmd = vReady.OnMouse(tea.MouseClickMsg{X: lipgloss.Width(before), Y: y, Button: tea.MouseLeft})
@@ -332,8 +334,9 @@ func TestMergeButtonOnlyOnReadyPRAndConfirmFlow(t *testing.T) {
 	if len(m.prs) != 1 || m.prs[0].Number != 101 {
 		t.Fatalf("expected PR #102 to be removed immediately after merge, got %+v", m.prs)
 	}
-	// Simulate stale GitHub search response still returning PR #102.
+	// Simulate stale GitHub search response still returning PR #102 (at current gen).
 	updated, _ = m.Update(prsLoadedMsg{
+		gen:   m.tabs[TabPRs].gen,
 		query: m.query,
 		prs: []gh.PullRequest{
 			m.prs[0],
@@ -367,7 +370,7 @@ func TestScrollClampsAtBottomWithoutOvershoot(t *testing.T) {
 	if m.detailScroll >= bottomDetail {
 		t.Fatalf("expected detailScroll to decrease immediately from %d, got %d", bottomDetail, m.detailScroll)
 	}
-	if m.scrollOff[TabPRs] != 0 {
-		t.Fatalf("expected master scrollOff clamped to 0 when all 2 PRs fit, got %d", m.scrollOff[TabPRs])
+	if m.tabs[TabPRs].scroll != 0 {
+		t.Fatalf("expected master scroll clamped to 0 when all 2 PRs fit, got %d", m.tabs[TabPRs].scroll)
 	}
 }

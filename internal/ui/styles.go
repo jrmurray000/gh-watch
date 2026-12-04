@@ -81,9 +81,11 @@ func highlightRow(s string, w int) string {
 	if strings.HasPrefix(s, " ") {
 		s = styleSelMarker.Render("▎") + s[1:]
 	}
-	// Re-apply selection background after any inner ANSI reset so background stays solid.
+	// Re-apply selection background after full resets AND background-only resets (\x1b[49m).
 	s = strings.ReplaceAll(s, "\x1b[0m", "\x1b[0m"+bgSelANSI)
 	s = strings.ReplaceAll(s, "\x1b[m", "\x1b[m"+bgSelANSI)
+	s = strings.ReplaceAll(s, "\x1b[49m", bgSelANSI)
+	s = strings.ReplaceAll(s, ";49m", "m"+bgSelANSI)
 	sw := lipgloss.Width(s)
 	pad := ""
 	if sw < w {
