@@ -51,6 +51,7 @@ Flags:
       --interval         Standard poll interval in seconds (default: 30)
       --list-percent     Percentage of space for the list pane, 20-80 (default: 50)
       --detail-percent   Percentage of space for the detail pane, 20-80 (default: 50)
+      --icons            Header icon set: auto | nerd | unicode (default: "auto")
 ```
 
 ### Controls

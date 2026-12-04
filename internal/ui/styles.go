@@ -55,7 +55,7 @@ var (
 )
 
 const (
-	// Column header icons matching dlvhdr/gh-dash.
+	// Nerd Font column header icons matching dlvhdr/gh-dash.
 	iconHeaderReview   = "󰯢"
 	iconHeaderChecks   = ""
 	iconHeaderConflict = ""
@@ -63,6 +63,54 @@ const (
 	iconHeaderUpdated  = "󱦻"
 	iconMutedDot       = "·"
 )
+
+type iconSet struct {
+	review   string
+	checks   string
+	conflict string
+	issue    string
+	updated  string
+	trail    string // "\u00a0" for Nerd Fonts (prevents Ghostty 2-cell expansion), " " for ASCII/Unicode
+}
+
+var (
+	nerdIcons = iconSet{
+		review:   iconHeaderReview,
+		checks:   iconHeaderChecks,
+		conflict: iconHeaderConflict,
+		issue:    iconHeaderIssue,
+		updated:  iconHeaderUpdated,
+		trail:    "\u00a0",
+	}
+	unicodeIcons = iconSet{
+		review:   "R",
+		checks:   "C",
+		conflict: "!",
+		issue:    "S",
+		updated:  "Age",
+		trail:    " ",
+	}
+)
+
+// resolveIcons picks Nerd Font headers for terminals known to bundle Nerd Font symbols
+// (Ghostty, WezTerm, Kitty) and falls back to clean ASCII/Unicode headers everywhere else.
+func resolveIcons(mode string, getenv func(string) string) iconSet {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "nerd":
+		return nerdIcons
+	case "unicode":
+		return unicodeIcons
+	}
+	termProg := strings.ToLower(getenv("TERM_PROGRAM"))
+	switch termProg {
+	case "ghostty", "wezterm", "kitty":
+		return nerdIcons
+	}
+	if getenv("GHOSTTY_RESOURCES_DIR") != "" || getenv("WEZTERM_EXECUTABLE") != "" || getenv("KITTY_WINDOW_ID") != "" {
+		return nerdIcons
+	}
+	return unicodeIcons
+}
 
 // padCenterStyled centers a (possibly ANSI-styled) glyph inside a fixed column width w.
 func padCenterStyled(s string, w int) string {

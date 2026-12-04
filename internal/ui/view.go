@@ -283,13 +283,13 @@ func (m Model) renderRepoSelector(w int) (string, []hitRegion) {
 
 func (m Model) renderColumnHeader(w int) string {
 	const (
-		iconColW = 2      // 1-col glyph + 1 trailing NBSP (prevents Ghostty 2-cell PUA expansion)
-		nbsp     = "\u00a0"
+		iconColW = 2
 		ageColW  = 5
 		durColW  = 6
 	)
+	ic := m.icons
 	iconCell := func(glyph string) string {
-		return styleColHeader.Render(glyph) + nbsp
+		return styleColHeader.Render(glyph) + ic.trail
 	}
 	switch m.activeTab {
 	case TabPRs:
@@ -298,35 +298,34 @@ func (m Model) renderColumnHeader(w int) string {
 		if showAge {
 			rightW = ageColW
 		}
-		// " " + 󰯢\u00a0 + \u00a0 + \u00a0 + " " = 8 cols total
 		leftW := 1 + iconColW*3 + 1
 		titleW := max(6, w-leftW-rightW)
 		line := " " +
-			iconCell(iconHeaderReview) +
-			iconCell(iconHeaderChecks) +
-			iconCell(iconHeaderConflict) +
+			iconCell(ic.review) +
+			iconCell(ic.checks) +
+			iconCell(ic.conflict) +
 			" " +
 			styleColHeader.Render(padRight("Title", titleW))
 		if showAge {
-			line += padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+nbsp, ageColW)
+			line += padLeftStyled(styleColHeader.Render(ic.updated)+ic.trail, ageColW)
 		}
 		return line
 	case TabIssues:
 		leftW := 1 + iconColW + 1
 		titleW := max(6, w-leftW-ageColW)
 		return " " +
-			iconCell(iconHeaderIssue) +
+			iconCell(ic.issue) +
 			" " +
 			styleColHeader.Render(padRight("Title", titleW)) +
-			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+nbsp, ageColW)
+			padLeftStyled(styleColHeader.Render(ic.updated)+ic.trail, ageColW)
 	case TabActions:
 		leftW := 1 + iconColW + 1
 		titleW := max(6, w-leftW-durColW)
 		return " " +
-			iconCell(iconHeaderChecks) +
+			iconCell(ic.checks) +
 			" " +
 			styleColHeader.Render(padRight("Workflow", titleW)) +
-			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+nbsp, durColW)
+			padLeftStyled(styleColHeader.Render(ic.updated)+ic.trail, durColW)
 	default:
 		return ""
 	}

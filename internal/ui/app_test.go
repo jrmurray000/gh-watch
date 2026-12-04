@@ -24,6 +24,7 @@ func newTestModel() Model {
 	})
 	m.width = 40
 	m.height = 24
+	m.icons = nerdIcons
 	m.prs = []gh.PullRequest{
 		{
 			Repo:      "acme/app",
@@ -624,5 +625,29 @@ func TestUnresolvedReviewThreadsNotGreen(t *testing.T) {
 	allGreen := styleGreen.Render(strings.Repeat("━", 12))
 	if bar == allGreen {
 		t.Fatalf("expected Comments bar NOT to be all green when unresolved threads > 0")
+	}
+}
+
+func TestResolveIconsAutoDetection(t *testing.T) {
+	envMap := func(kv map[string]string) func(string) string {
+		return func(k string) string { return kv[k] }
+	}
+	if ic := resolveIcons("auto", envMap(map[string]string{"TERM_PROGRAM": "ghostty"})); ic != nerdIcons {
+		t.Errorf("expected nerdIcons for ghostty")
+	}
+	if ic := resolveIcons("auto", envMap(map[string]string{"GHOSTTY_RESOURCES_DIR": "/Applications/Ghostty.app"})); ic != nerdIcons {
+		t.Errorf("expected nerdIcons when GHOSTTY_RESOURCES_DIR is set")
+	}
+	if ic := resolveIcons("auto", envMap(map[string]string{"TERM_PROGRAM": "Apple_Terminal"})); ic != unicodeIcons {
+		t.Errorf("expected unicodeIcons for Apple_Terminal, got %+v", ic)
+	}
+	if ic := resolveIcons("auto", envMap(nil)); ic != unicodeIcons {
+		t.Errorf("expected unicodeIcons for unknown terminal")
+	}
+	if ic := resolveIcons("nerd", envMap(map[string]string{"TERM_PROGRAM": "Apple_Terminal"})); ic != nerdIcons {
+		t.Errorf("expected explicit nerd override to win")
+	}
+	if ic := resolveIcons("unicode", envMap(map[string]string{"TERM_PROGRAM": "ghostty"})); ic != unicodeIcons {
+		t.Errorf("expected explicit unicode override to win")
 	}
 }

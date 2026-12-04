@@ -28,6 +28,7 @@ func main() {
 		intervalSecs     int
 		listPercent      int
 		detailPercent    int
+		iconsFlag        string
 	)
 
 	flag.StringVar(&queryFlag, "query", "", "Initial GitHub faceted search query (e.g. 'repo:owner/name is:open')")
@@ -40,12 +41,18 @@ func main() {
 	flag.IntVar(&intervalSecs, "interval", cfg.IntervalSeconds, "Standard poll interval in seconds")
 	flag.IntVar(&listPercent, "list-percent", 0, "Percentage of space for the list pane (20-80, default: 50)")
 	flag.IntVar(&detailPercent, "detail-percent", 0, "Percentage of space for the detail pane (20-80, default: 50)")
+	flag.StringVar(&iconsFlag, "icons", cfg.Icons, "Header icon set: auto | nerd | unicode")
 	flag.Parse()
 
 	if !config.ValidTab(tabFlag) {
 		fmt.Fprintf(os.Stderr, "gh-watch: invalid --tab %q (expected prs, issues, or actions)\n", tabFlag)
 		os.Exit(2)
 	}
+	if !config.ValidIcons(iconsFlag) {
+		fmt.Fprintf(os.Stderr, "gh-watch: invalid --icons %q (expected auto, nerd, or unicode)\n", iconsFlag)
+		os.Exit(2)
+	}
+	cfg.Icons = strings.ToLower(strings.TrimSpace(iconsFlag))
 	if fastIntervalSecs > 0 {
 		cfg.FastIntervalSeconds = fastIntervalSecs
 	}

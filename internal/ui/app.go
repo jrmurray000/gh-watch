@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"strings"
 	"time"
 
@@ -76,6 +77,7 @@ type layoutMetrics struct {
 type Model struct {
 	client      *gh.Client
 	cfg         config.Config
+	icons       iconSet
 	currentRepo string
 
 	width  int
@@ -122,6 +124,7 @@ func NewModel(opts Options) Model {
 	m := Model{
 		client:            opts.Client,
 		cfg:               opts.Config,
+		icons:             resolveIcons(opts.Config.Icons, os.Getenv),
 		currentRepo:       opts.CurrentRepo,
 		width:             44,
 		height:            30,

@@ -23,6 +23,7 @@ type Config struct {
 	FastIntervalSeconds int               `yaml:"fast_interval_seconds"`
 	IntervalSeconds     int               `yaml:"interval_seconds"`
 	ListPercent         int               `yaml:"list_percent"`
+	Icons               string            `yaml:"icons"`
 	MergeMethod         string            `yaml:"merge_method"`
 	RepoMergeMethods    map[string]string `yaml:"repo_merge_methods"`
 	Presets             []Preset          `yaml:"presets"`
@@ -35,6 +36,7 @@ func Default() Config {
 		FastIntervalSeconds: 8,
 		IntervalSeconds:     30,
 		ListPercent:         50,
+		Icons:               "auto",
 		Presets: []Preset{
 			{Name: "Repo Open", Query: "repo:{{current}} is:open"},
 			{Name: "My Open", Query: "is:open author:@me"},
@@ -48,6 +50,16 @@ func Default() Config {
 func ValidTab(s string) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "prs", "issues", "actions":
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidIcons reports whether s is a recognized icon mode ("auto", "nerd", or "unicode").
+func ValidIcons(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "auto", "nerd", "unicode":
 		return true
 	default:
 		return false
@@ -98,6 +110,14 @@ func Load() (Config, []string) {
 			warnings = append(warnings, fmt.Sprintf("%s: list_percent %d out of range 20-80 (clamping)", path, fileCfg.ListPercent))
 		}
 		cfg.ListPercent = fileCfg.ListPercent
+	}
+	if fileCfg.Icons != "" {
+		ic := strings.ToLower(strings.TrimSpace(fileCfg.Icons))
+		if ValidIcons(ic) {
+			cfg.Icons = ic
+		} else {
+			warnings = append(warnings, fmt.Sprintf("%s: unknown icons %q (expected auto, nerd, or unicode)", path, fileCfg.Icons))
+		}
 	}
 	if fileCfg.MergeMethod != "" {
 		m := strings.ToLower(strings.TrimSpace(fileCfg.MergeMethod))
