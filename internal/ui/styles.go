@@ -160,10 +160,10 @@ const throbberSteps = 32
 var throbberFrames []string
 
 func init() {
-	// Precompute a 32-step sinusoidal brightness + size ramp between dim muted amber
-	// (#4a412c, smaller dots near the nadir) and bright warm amber (#f5ca6c, full dot).
+	// Precompute a 32-step sinusoidal brightness + size ramp between deep dim amber
+	// (#2d271c, small bullet •) and bright warm amber (#f5ca6c, full circle ●).
 	const (
-		r0, g0, b0 = 0x4a, 0x41, 0x2c
+		r0, g0, b0 = 0x2d, 0x27, 0x1c
 		r1, g1, b1 = 0xf5, 0xca, 0x6c
 	)
 	throbberFrames = make([]string, throbberSteps)
@@ -175,9 +175,7 @@ func init() {
 		hex := fmt.Sprintf("#%02x%02x%02x", r, g, b)
 
 		glyph := "●"
-		if t < 0.15 {
-			glyph = "·"
-		} else if t < 0.45 {
+		if t < 0.40 {
 			glyph = "•"
 		}
 		throbberFrames[i] = lipgloss.NewStyle().Foreground(lipgloss.Color(hex)).Render(glyph)
