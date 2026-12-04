@@ -571,3 +571,43 @@ func TestSelectionFollowsPinnedItemAcrossResort(t *testing.T) {
 			m.tabs[TabActions].selected, m.actions[m.tabs[TabActions].selected].ID)
 	}
 }
+
+func TestUnresolvedReviewThreadsNotGreen(t *testing.T) {
+	m := newTestModel()
+	m.width = 100
+	m.height = 28
+
+	pr := gh.PullRequest{
+		Repo:                    "acme/app",
+		Number:                  201,
+		Title:                   "Approved PR with unresolved comment",
+		MergeableState:          "blocked",
+		Enriched:                true,
+		Reviews:                 []gh.Review{{Author: "alice", State: "APPROVED"}},
+		ReviewComments:          3,
+		ReviewThreadsTotal:      3,
+		ReviewThreadsResolved:   2,
+		ReviewThreadsUnresolved: 1,
+	}
+
+	// Master review column should show yellow ○ (not green ✓) when unresolved threads remain.
+	if g := ansi.Strip(m.prReviewGlyph(pr)); g != "○" {
+		t.Fatalf("expected '○' in review column when unresolved threads remain, got %q", g)
+	}
+
+	// Comments summary card should show 2/3 and include yellow bar segment (not all green).
+	card := m.renderPRMergeCard(pr, 60)
+	var joined strings.Builder
+	for _, l := range card {
+		joined.WriteString(l.text)
+		joined.WriteByte('\n')
+	}
+	if !strings.Contains(ansi.Strip(joined.String()), "2/3") {
+		t.Fatalf("expected '2/3' resolved/total count in Comments card, got:\n%s", ansi.Strip(joined.String()))
+	}
+	bar := renderCommentsBar(pr, 12)
+	allGreen := styleGreen.Render(strings.Repeat("━", 12))
+	if bar == allGreen {
+		t.Fatalf("expected Comments bar NOT to be all green when unresolved threads > 0")
+	}
+}

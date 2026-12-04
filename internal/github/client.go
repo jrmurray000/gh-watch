@@ -440,6 +440,7 @@ func (c *Client) EnrichPR(ctx context.Context, pr PullRequest) (PullRequest, err
 	var checkRuns []CheckRun
 	var commitStatuses []CheckRun
 	var reviews []Review
+	var threadsTotal, threadsResolved, threadsUnresolved int
 
 	if pr.HeadSHA != "" {
 		wg.Add(2)
@@ -465,9 +466,25 @@ func (c *Client) EnrichPR(ctx context.Context, pr PullRequest) (PullRequest, err
 		}
 	}()
 
+	// Only query GraphQL reviewThreads when the PR has inline review comments (saves GraphQL quota).
+	if pr.ReviewComments > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if tot, res, unres, err := c.GetPRReviewThreads(ctx, pr.Repo, pr.Number); err == nil {
+				threadsTotal = tot
+				threadsResolved = res
+				threadsUnresolved = unres
+			}
+		}()
+	}
+
 	wg.Wait()
 	pr.Checks = mergeChecks(checkRuns, commitStatuses)
 	pr.Reviews = reviews
+	pr.ReviewThreadsTotal = threadsTotal
+	pr.ReviewThreadsResolved = threadsResolved
+	pr.ReviewThreadsUnresolved = threadsUnresolved
 	pr.Enriched = true
 	return pr, nil
 }
@@ -650,6 +667,105 @@ func (c *Client) GetPRReviews(ctx context.Context, repo string, number int) ([]R
 		out = append(out, Review{Author: login, State: latest[login]})
 	}
 	return out, nil
+}
+
+// GetPRReviewThreads queries GitHub's GraphQL API for review thread resolution counts
+// (the REST API does not expose whether inline review conversations are resolved).
+func (c *Client) GetPRReviewThreads(ctx context.Context, repo string, number int) (total, resolved, unresolved int, err error) {
+	if !ValidRepo(repo) || number <= 0 {
+		return 0, 0, 0, fmt.Errorf("invalid repo or pr number")
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+
+	const query = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100) {
+        totalCount
+        nodes {
+          isResolved
+        }
+      }
+    }
+  }
+}`
+	payload := map[string]any{
+		"query": query,
+		"variables": map[string]any{
+			"owner":  owner,
+			"repo":   name,
+			"number": number,
+		},
+	}
+	rawBody, err := json.Marshal(payload)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+
+	gqlURL := c.graphqlURL()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, gqlURL, bytes.NewReader(rawBody))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "gh-watch")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, 0, 0, parseAPIError("/graphql", resp.StatusCode, resp.Header, body)
+	}
+
+	var parsed struct {
+		Data struct {
+			Repository struct {
+				PullRequest struct {
+					ReviewThreads struct {
+						TotalCount int `json:"totalCount"`
+						Nodes      []struct {
+							IsResolved bool `json:"isResolved"`
+						} `json:"nodes"`
+					} `json:"reviewThreads"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return 0, 0, 0, err
+	}
+
+	rt := parsed.Data.Repository.PullRequest.ReviewThreads
+	for _, n := range rt.Nodes {
+		if n.IsResolved {
+			resolved++
+		} else {
+			unresolved++
+		}
+	}
+	total = rt.TotalCount
+	if total < resolved+unresolved {
+		total = resolved + unresolved
+	}
+	return total, resolved, unresolved, nil
+}
+
+func (c *Client) graphqlURL() string {
+	if strings.HasSuffix(c.baseURL, "/api/v3") {
+		return strings.TrimSuffix(c.baseURL, "/v3") + "/graphql"
+	}
+	return c.baseURL + "/graphql"
 }
 
 type repoSettingsResponse struct {

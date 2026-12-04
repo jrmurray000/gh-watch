@@ -275,10 +275,13 @@ func (m Model) renderPRMergeCard(pr gh.PullRequest, w int) []renderedLine {
 	checksLbl := formatCardLabel("Checks", checksCount, c1)
 	checksBar := renderChecksBar(passed, pending, failed, total, max(2, c1-2))
 
-	// Column 2: Comments (issue comments + inline review comments)
-	totalComments := pr.Comments + pr.ReviewComments
-	commentsLbl := formatCardLabel("Comments", fmt.Sprintf("%d", totalComments), c2)
-	commentsBar := renderCommentsBar(totalComments, pr.ReviewState(), max(2, c2-2))
+	// Column 2: Comments (resolved/total review threads when present)
+	commentsCount := fmt.Sprintf("%d", pr.Comments+pr.ReviewComments)
+	if pr.ReviewThreadsTotal > 0 {
+		commentsCount = fmt.Sprintf("%d/%d", pr.ReviewThreadsResolved, pr.ReviewThreadsTotal)
+	}
+	commentsLbl := formatCardLabel("Comments", commentsCount, c2)
+	commentsBar := renderCommentsBar(pr, max(2, c2-2))
 
 	// Column 3: Approvals
 	approvals := 0
@@ -397,14 +400,42 @@ func renderChecksBar(passed, pending, failed, total, barW int) string {
 		styleDivider.Render(strings.Repeat("─", remW))
 }
 
-func renderCommentsBar(totalComments int, revState gh.ReviewStatus, barW int) string {
-	if totalComments == 0 || revState == gh.ReviewApproved {
+func renderCommentsBar(pr gh.PullRequest, barW int) string {
+	// When we have review thread resolution data, render resolved (green) vs unresolved (yellow/amber).
+	if pr.ReviewThreadsTotal > 0 {
+		if pr.ReviewThreadsUnresolved == 0 {
+			return styleGreen.Render(strings.Repeat("━", barW))
+		}
+		resW := (pr.ReviewThreadsResolved * barW) / pr.ReviewThreadsTotal
+		unresW := (pr.ReviewThreadsUnresolved * barW) / pr.ReviewThreadsTotal
+		if pr.ReviewThreadsResolved > 0 && resW == 0 {
+			resW = 1
+		}
+		if pr.ReviewThreadsUnresolved > 0 && unresW == 0 {
+			unresW = 1
+		}
+		for resW+unresW > barW {
+			if resW > 0 {
+				resW--
+			} else if unresW > 0 {
+				unresW--
+			}
+		}
+		remW := max(0, barW-resW-unresW)
+		return styleGreen.Render(strings.Repeat("━", resW)) +
+			styleYellow.Render(strings.Repeat("━", unresW)) +
+			styleDivider.Render(strings.Repeat("─", remW))
+	}
+
+	// Fallback when no inline review threads exist.
+	totalComments := pr.Comments + pr.ReviewComments
+	if totalComments == 0 {
 		return styleGreen.Render(strings.Repeat("━", barW))
 	}
-	if revState == gh.ReviewChangesRequested {
+	if pr.ReviewState() == gh.ReviewChangesRequested {
 		return styleYellow.Render(strings.Repeat("━", barW))
 	}
-	return styleAccent.Render(strings.Repeat("━", barW))
+	return styleGreen.Render(strings.Repeat("━", barW))
 }
 
 func renderApprovalsBar(approvals, changesReq, barW int) string {

@@ -224,3 +224,29 @@ func TestRestBaseURL(t *testing.T) {
 		t.Errorf("git.corp.local -> %q", got)
 	}
 }
+
+func TestGetPRReviewThreads(t *testing.T) {
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodPost || r.URL.Path != "/graphql" {
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body: io.NopCloser(strings.NewReader(`{"data":{"repository":{"pullRequest":{"reviewThreads":{
+					"totalCount":3,
+					"nodes":[{"isResolved":true},{"isResolved":false},{"isResolved":true}]
+				}}}}}`)),
+			}, nil
+		}),
+	}
+	c := NewClientWithConfig("https://api.github.test", "tok", httpClient)
+	tot, res, unres, err := c.GetPRReviewThreads(context.Background(), "acme/app", 12)
+	if err != nil {
+		t.Fatalf("GetPRReviewThreads error: %v", err)
+	}
+	if tot != 3 || res != 2 || unres != 1 {
+		t.Fatalf("got (%d, %d, %d), want (3, 2, 1)", tot, res, unres)
+	}
+}

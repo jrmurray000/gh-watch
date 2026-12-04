@@ -237,12 +237,18 @@ func (m Model) prReviewGlyph(pr gh.PullRequest) string {
 	}
 	switch pr.ReviewState() {
 	case gh.ReviewApproved:
+		if pr.ReviewThreadsUnresolved > 0 {
+			return styleYellow.Render("○")
+		}
 		return styleGreen.Render("✓")
 	case gh.ReviewChangesRequested:
 		return styleRed.Render("!")
 	case gh.ReviewPending:
 		return styleYellow.Render("○")
 	default:
+		if pr.ReviewThreadsUnresolved > 0 {
+			return styleYellow.Render("○")
+		}
 		return styleMuted.Render("·")
 	}
 }

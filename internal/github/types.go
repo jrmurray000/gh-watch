@@ -117,11 +117,14 @@ type PullRequest struct {
 	HeadRef        string
 	BaseRef        string
 	MergeableState string // clean, dirty, blocked, behind, unstable, unknown
-	Additions      int
-	Deletions      int
-	Comments       int
-	ReviewComments int
-	Body           string
+	Additions               int
+	Deletions               int
+	Comments                int
+	ReviewComments          int
+	ReviewThreadsTotal      int
+	ReviewThreadsResolved   int
+	ReviewThreadsUnresolved int
+	Body                    string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	Checks         []CheckRun
