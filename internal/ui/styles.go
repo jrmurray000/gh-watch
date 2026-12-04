@@ -61,7 +61,7 @@ const (
 	iconHeaderConflict = ""
 	iconHeaderIssue    = ""
 	iconHeaderUpdated  = "󱦻"
-	iconMutedDot       = "󰧞" // nf-md-circle_small (PUA glyph so Ghostty centers it identically to Nerd Font headers)
+	iconMutedDot       = "·"
 )
 
 // padCenterStyled centers a (possibly ANSI-styled) glyph inside a fixed column width w.
