@@ -283,10 +283,14 @@ func (m Model) renderRepoSelector(w int) (string, []hitRegion) {
 
 func (m Model) renderColumnHeader(w int) string {
 	const (
-		iconColW = 2 // 1-col glyph + 1 trailing space
+		iconColW = 2      // 1-col glyph + 1 trailing NBSP (prevents Ghostty 2-cell PUA expansion)
+		nbsp     = "\u00a0"
 		ageColW  = 5
 		durColW  = 6
 	)
+	iconCell := func(glyph string) string {
+		return styleColHeader.Render(glyph) + nbsp
+	}
 	switch m.activeTab {
 	case TabPRs:
 		showAge := w >= 52
@@ -294,35 +298,35 @@ func (m Model) renderColumnHeader(w int) string {
 		if showAge {
 			rightW = ageColW
 		}
-		// " " + 󰯢  +   +   + " " = 8 cols total (same width as old 2-col layout)
+		// " " + 󰯢\u00a0 + \u00a0 + \u00a0 + " " = 8 cols total
 		leftW := 1 + iconColW*3 + 1
 		titleW := max(6, w-leftW-rightW)
 		line := " " +
-			padStyledToWidth(styleColHeader.Render(iconHeaderReview), iconColW) +
-			padStyledToWidth(styleColHeader.Render(iconHeaderChecks), iconColW) +
-			padStyledToWidth(styleColHeader.Render(iconHeaderConflict), iconColW) +
+			iconCell(iconHeaderReview) +
+			iconCell(iconHeaderChecks) +
+			iconCell(iconHeaderConflict) +
 			" " +
 			styleColHeader.Render(padRight("Title", titleW))
 		if showAge {
-			line += padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", ageColW)
+			line += padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+nbsp, ageColW)
 		}
 		return line
 	case TabIssues:
 		leftW := 1 + iconColW + 1
 		titleW := max(6, w-leftW-ageColW)
 		return " " +
-			padStyledToWidth(styleColHeader.Render(iconHeaderIssue), iconColW) +
+			iconCell(iconHeaderIssue) +
 			" " +
 			styleColHeader.Render(padRight("Title", titleW)) +
-			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", ageColW)
+			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+nbsp, ageColW)
 	case TabActions:
 		leftW := 1 + iconColW + 1
 		titleW := max(6, w-leftW-durColW)
 		return " " +
-			padStyledToWidth(styleColHeader.Render(iconHeaderChecks), iconColW) +
+			iconCell(iconHeaderChecks) +
 			" " +
 			styleColHeader.Render(padRight("Workflow", titleW)) +
-			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+" ", durColW)
+			padLeftStyled(styleColHeader.Render(iconHeaderUpdated)+nbsp, durColW)
 	default:
 		return ""
 	}
