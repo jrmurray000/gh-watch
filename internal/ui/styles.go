@@ -80,7 +80,7 @@ var (
 		conflict: iconHeaderConflict,
 		issue:    iconHeaderIssue,
 		updated:  iconHeaderUpdated,
-		trail:    "\u00a0",
+		trail:    " ",
 	}
 	unicodeIcons = iconSet{
 		review:   "R",
