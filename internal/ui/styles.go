@@ -55,10 +55,10 @@ var (
 )
 
 const (
-	// Column header icons matching dlvhdr/gh-dash.
+	// Column header icons matching dlvhdr/gh-dash (with strict 1-cell ⌥ for merge/conflicts).
 	iconHeaderReview   = "󰯢"
 	iconHeaderChecks   = ""
-	iconHeaderConflict = ""
+	iconHeaderConflict = "⌥"
 	iconHeaderIssue    = ""
 	iconHeaderUpdated  = "󱦻"
 )
