@@ -778,7 +778,7 @@ func (m Model) confirmMergePR(key string) (Model, tea.Cmd) {
 			return m, m.batchWithSpinner(func() tea.Msg {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
-				err := client.MergePR(ctx, pr.Repo, pr.Number, pr.HeadSHA)
+				err := client.MergePR(ctx, pr.Repo, pr.Number, pr.HeadSHA, "")
 				return prMergedMsg{prKey: key, number: pr.Number, err: err}
 			})
 		}

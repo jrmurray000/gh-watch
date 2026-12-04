@@ -110,13 +110,117 @@ func TestClientMergePR(t *testing.T) {
 	}
 
 	c := NewClientWithConfig("https://api.github.test", "test-token", httpClient)
-	if err := c.MergePR(context.Background(), "acme/app", 101, "deadbeef"); err != nil {
+	if err := c.MergePR(context.Background(), "acme/app", 101, "deadbeef", "squash"); err != nil {
 		t.Fatalf("MergePR error: %v", err)
 	}
 	if gotMethod != http.MethodPut || gotPath != "/repos/acme/app/pulls/101/merge" {
 		t.Fatalf("unexpected request: %s %s", gotMethod, gotPath)
 	}
-	if !strings.Contains(gotBody, `"sha":"deadbeef"`) {
-		t.Fatalf("expected sha in merge body, got %q", gotBody)
+	if !strings.Contains(gotBody, `"sha":"deadbeef"`) || !strings.Contains(gotBody, `"merge_method":"squash"`) {
+		t.Fatalf("expected sha and merge_method in merge body, got %q", gotBody)
+	}
+}
+
+func TestLRUCacheEviction(t *testing.T) {
+	c := NewClientWithConfig("https://api.github.test", "tok", nil)
+	c.maxCache = 2
+	c.cachePut("u1", "e1", []byte("1"))
+	c.cachePut("u2", "e2", []byte("2"))
+	// Touch u1 so u2 becomes LRU.
+	if _, ok := c.cacheGet("u1"); !ok {
+		t.Fatalf("expected u1 in cache")
+	}
+	c.cachePut("u3", "e3", []byte("3"))
+	if _, ok := c.cacheGet("u2"); ok {
+		t.Fatalf("expected u2 to be evicted")
+	}
+	if _, ok := c.cacheGet("u1"); !ok {
+		t.Fatalf("expected u1 to remain")
+	}
+	if _, ok := c.cacheGet("u3"); !ok {
+		t.Fatalf("expected u3 to remain")
+	}
+}
+
+func TestCommitStatusesAndReviewCollapsing(t *testing.T) {
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			h := make(http.Header)
+			switch r.URL.Path {
+			case "/repos/acme/app/commits/abc123/status":
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     h,
+					Body: io.NopCloser(strings.NewReader(`{"statuses":[
+						{"id":1,"context":"vercel","state":"success","target_url":"https://vercel.com/1"},
+						{"id":2,"context":"circleci","state":"pending"}
+					]}`)),
+				}, nil
+			case "/repos/acme/app/pulls/5/reviews":
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     h,
+					Body: io.NopCloser(strings.NewReader(`[
+						{"user":{"login":"alice"},"state":"APPROVED"},
+						{"user":{"login":"alice"},"state":"COMMENTED"},
+						{"user":{"login":"bob"},"state":"APPROVED"},
+						{"user":{"login":"bob"},"state":"DISMISSED"},
+						{"user":{"login":"carol"},"state":"CHANGES_REQUESTED"}
+					]`)),
+				}, nil
+			default:
+				h.Set("Retry-After", "45")
+				return &http.Response{
+					StatusCode: http.StatusTooManyRequests,
+					Header:     h,
+					Body:       io.NopCloser(strings.NewReader(`{"message":"secondary rate limit"}`)),
+				}, nil
+			}
+		}),
+	}
+
+	c := NewClientWithConfig("https://api.github.test", "tok", httpClient)
+	statuses, err := c.GetCommitStatuses(context.Background(), "acme/app", "abc123")
+	if err != nil {
+		t.Fatalf("GetCommitStatuses err: %v", err)
+	}
+	if len(statuses) != 2 || statuses[0].AggregateStatus() != CISuccess || statuses[1].AggregateStatus() != CIPending {
+		t.Fatalf("unexpected statuses: %+v", statuses)
+	}
+
+	reviews, err := c.GetPRReviews(context.Background(), "acme/app", 5)
+	if err != nil {
+		t.Fatalf("GetPRReviews err: %v", err)
+	}
+	if len(reviews) != 2 {
+		t.Fatalf("expected 2 reviews (alice APPROVED, carol CHANGES_REQUESTED; bob DISMISSED removed), got %+v", reviews)
+	}
+	if reviews[0].Author != "alice" || reviews[0].State != "APPROVED" {
+		t.Fatalf("expected alice APPROVED (not overwritten by COMMENTED), got %+v", reviews[0])
+	}
+	if reviews[1].Author != "carol" || reviews[1].State != "CHANGES_REQUESTED" {
+		t.Fatalf("expected carol CHANGES_REQUESTED, got %+v", reviews[1])
+	}
+
+	// Verify APIError captures Retry-After on 429.
+	_, _, err = c.SearchPRs(context.Background(), "repo:acme/app is:open", 10)
+	apiErr, ok := err.(*APIError)
+	if !ok {
+		t.Fatalf("expected *APIError, got %T (%v)", err, err)
+	}
+	if apiErr.StatusCode != 429 || apiErr.RetryAfter != 45*time.Second {
+		t.Fatalf("unexpected APIError: %+v", apiErr)
+	}
+}
+
+func TestRestBaseURL(t *testing.T) {
+	if got := restBaseURL("github.com"); got != "https://api.github.com" {
+		t.Errorf("github.com -> %q", got)
+	}
+	if got := restBaseURL("acme.ghe.com"); got != "https://api.acme.ghe.com" {
+		t.Errorf("acme.ghe.com -> %q", got)
+	}
+	if got := restBaseURL("git.corp.local"); got != "https://git.corp.local/api/v3" {
+		t.Errorf("git.corp.local -> %q", got)
 	}
 }

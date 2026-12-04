@@ -14,11 +14,27 @@ func TestExtractRepos(t *testing.T) {
 		{"is:open repo:acme/app repo:acme/web repo:ACME/app", []string{"acme/app", "acme/web"}},
 		{"is:open author:@me", nil},
 		{"repo:invalid is:open", nil},
+		{"repo:a/b/../.. repo:foo/bar?x=1 repo:../etc is:open", nil},
 	}
 	for _, tc := range tests {
 		got := ExtractRepos(tc.query)
 		if !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("ExtractRepos(%q) = %v, want %v", tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestValidRepo(t *testing.T) {
+	valid := []string{"acme/app", "jrmurray000/gh-watch", "my_org/repo.name-1"}
+	for _, r := range valid {
+		if !ValidRepo(r) {
+			t.Errorf("ValidRepo(%q) = false, want true", r)
+		}
+	}
+	invalid := []string{"", "noslash", "a/b/c", "../foo", "foo/..", "a/b?q=1", "a/b#frag", "a/b c"}
+	for _, r := range invalid {
+		if ValidRepo(r) {
+			t.Errorf("ValidRepo(%q) = true, want false", r)
 		}
 	}
 }

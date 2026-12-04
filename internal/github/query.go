@@ -1,8 +1,28 @@
 package github
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
-// ExtractRepos parses all repo:owner/name qualifiers from a GitHub faceted search query.
+var validRepoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// ValidRepo reports whether repo is a safe "owner/name" identifier suitable for API URL paths.
+func ValidRepo(repo string) bool {
+	if !validRepoPattern.MatchString(repo) {
+		return false
+	}
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok {
+		return false
+	}
+	if owner == "." || owner == ".." || name == "." || name == ".." {
+		return false
+	}
+	return true
+}
+
+// ExtractRepos parses all valid repo:owner/name qualifiers from a GitHub faceted search query.
 func ExtractRepos(query string) []string {
 	var repos []string
 	seen := make(map[string]struct{})
@@ -13,7 +33,7 @@ func ExtractRepos(query string) []string {
 		}
 		repo := strings.TrimSpace(tok[len("repo:"):])
 		repo = strings.Trim(repo, `"'`)
-		if repo == "" || !strings.Contains(repo, "/") {
+		if !ValidRepo(repo) {
 			continue
 		}
 		key := strings.ToLower(repo)
@@ -44,7 +64,7 @@ func ScopeQueryForType(query, kind string) string {
 // or replaces existing repo: qualifiers when replace is true.
 func WithRepo(query, repo string, replace bool) string {
 	repo = strings.TrimSpace(repo)
-	if repo == "" {
+	if !ValidRepo(repo) {
 		return strings.TrimSpace(query)
 	}
 	var parts []string
@@ -77,5 +97,9 @@ func RepoFromAPIURL(apiURL string) string {
 	if len(parts) < 2 {
 		return ""
 	}
-	return parts[0] + "/" + parts[1]
+	repo := parts[0] + "/" + parts[1]
+	if !ValidRepo(repo) {
+		return ""
+	}
+	return repo
 }

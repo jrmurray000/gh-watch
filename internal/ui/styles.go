@@ -5,8 +5,10 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -136,11 +138,31 @@ func throbberGlyph(frame int) string {
 	return throbberFrames[idx]
 }
 
-// truncate cuts s to at most maxW terminal display columns, appending "…" if truncated.
+// sanitizeInline strips ANSI/OSC escape sequences and replaces tabs/control characters
+// so untrusted GitHub API text cannot corrupt terminal state or column widths.
+func sanitizeInline(s string) string {
+	s = ansi.Strip(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			b.WriteByte(' ')
+		case unicode.IsControl(r):
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// truncate sanitizes and cuts s to at most maxW terminal display columns, appending "…" if truncated.
 func truncate(s string, maxW int) string {
 	if maxW <= 0 {
 		return ""
 	}
+	s = sanitizeInline(s)
 	if runewidth.StringWidth(s) <= maxW {
 		return s
 	}
@@ -212,11 +234,12 @@ func formatDuration(start, end time.Time) string {
 	return fmt.Sprintf("%dm%02ds", secs/60, secs%60)
 }
 
-// wrapText cleans and word-wraps markdown/plain text to fit within maxW terminal columns.
+// wrapText cleans, sanitizes, and word-wraps markdown/plain text to fit within maxW terminal columns.
 func wrapText(s string, maxW int) []string {
 	if maxW <= 4 {
 		return nil
 	}
+	s = ansi.Strip(s)
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -227,7 +250,7 @@ func wrapText(s string, maxW int) []string {
 	var out []string
 	prevBlank := false
 	for _, raw := range rawLines {
-		trimmed := strings.TrimSpace(raw)
+		trimmed := strings.TrimSpace(sanitizeInline(raw))
 		if trimmed == "" {
 			if !prevBlank && len(out) > 0 {
 				out = append(out, "")

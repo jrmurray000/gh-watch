@@ -2,6 +2,7 @@ package github
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,27 +15,47 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/auth"
 )
 
+const defaultMaxCacheEntries = 256
+
 type cacheEntry struct {
+	key  string
 	etag string
 	body []byte
 }
 
-// Client is a GitHub REST API client with transparent ETag (304 Not Modified) caching
-// and rate-limit tracking.
+// Client is a GitHub REST API client with bounded LRU ETag (304 Not Modified) caching,
+// go-gh ASCII sanitization, and rate-limit / Retry-After tracking.
 type Client struct {
 	baseURL    string
 	token      string
 	httpClient *http.Client
+	maxCache   int
 
-	mu        sync.RWMutex
-	cache     map[string]cacheEntry
+	mu        sync.Mutex
+	cache     map[string]*list.Element
+	lru       *list.List
 	rateLimit RateLimit
 }
 
-// NewClient creates a Client authenticated via go-gh (inheriting gh CLI credentials).
+// restBaseURL derives the REST API base URL for github.com, *.ghe.com, or GHE Server.
+func restBaseURL(host string) string {
+	h := strings.ToLower(strings.TrimSpace(host))
+	switch {
+	case h == "" || h == "github.com":
+		return "https://api.github.com"
+	case strings.HasSuffix(h, ".ghe.com"):
+		return fmt.Sprintf("https://api.%s", h)
+	default:
+		return fmt.Sprintf("https://%s/api/v3", h)
+	}
+}
+
+// NewClient creates a Client authenticated via go-gh (inheriting gh CLI credentials,
+// Enterprise host config, and go-gh's asciisanitizer HTTP transport).
 func NewClient() (*Client, error) {
 	host, _ := auth.DefaultHost()
 	if host == "" {
@@ -45,12 +66,22 @@ func NewClient() (*Client, error) {
 		return nil, errors.New("not authenticated with GitHub: run `gh auth login` or set GITHUB_TOKEN")
 	}
 
-	baseURL := "https://api.github.com"
-	if host != "github.com" {
-		baseURL = fmt.Sprintf("https://%s/api/v3", host)
+	httpClient, err := api.NewHTTPClient(api.ClientOptions{
+		Host:      host,
+		AuthToken: token,
+		Timeout:   15 * time.Second,
+		Headers: map[string]string{
+			"Accept":               "application/vnd.github+json",
+			"X-GitHub-Api-Version": "2022-11-28",
+			"User-Agent":           "gh-watch",
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init github http client: %w", err)
 	}
 
-	return NewClientWithConfig(baseURL, token, nil), nil
+	// Token is already attached by go-gh's auth transport; keep c.token empty so we don't duplicate it.
+	return NewClientWithConfig(restBaseURL(host), "", httpClient), nil
 }
 
 // NewClientWithConfig creates a Client with an explicit base URL, token, and optional http.Client (useful for testing).
@@ -62,7 +93,9 @@ func NewClientWithConfig(baseURL, token string, httpClient *http.Client) *Client
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		token:      token,
 		httpClient: httpClient,
-		cache:      make(map[string]cacheEntry),
+		maxCache:   defaultMaxCacheEntries,
+		cache:      make(map[string]*list.Element),
+		lru:        list.New(),
 		rateLimit: RateLimit{
 			CoreRemaining:   5000,
 			CoreLimit:       5000,
@@ -74,14 +107,55 @@ func NewClientWithConfig(baseURL, token string, httpClient *http.Client) *Client
 
 // RateLimit returns the most recently observed GitHub API rate limits.
 func (c *Client) RateLimit() RateLimit {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.rateLimit
 }
 
+func (c *Client) cacheGet(key string) (cacheEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	elem, ok := c.cache[key]
+	if !ok {
+		return cacheEntry{}, false
+	}
+	c.lru.MoveToFront(elem)
+	return elem.Value.(cacheEntry), true
+}
+
+func (c *Client) cachePut(key, etag string, body []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.cache[key]; ok {
+		elem.Value = cacheEntry{key: key, etag: etag, body: body}
+		c.lru.MoveToFront(elem)
+		return
+	}
+	elem := c.lru.PushFront(cacheEntry{key: key, etag: etag, body: body})
+	c.cache[key] = elem
+	limit := c.maxCache
+	if limit <= 0 {
+		limit = defaultMaxCacheEntries
+	}
+	for c.lru.Len() > limit {
+		back := c.lru.Back()
+		if back == nil {
+			break
+		}
+		c.lru.Remove(back)
+		delete(c.cache, back.Value.(cacheEntry).key)
+	}
+}
+
+func (c *Client) cacheClear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cache = make(map[string]*list.Element)
+	c.lru.Init()
+}
+
 // getJSON performs a GET request with If-None-Match caching.
-// Returns (body, notModified, error). When notModified is true, body is the cached payload
-// and zero rate-limit quota was consumed.
+// Returns (body, notModified, error). When notModified is true, body is the cached payload.
 func (c *Client) getJSON(ctx context.Context, path string, isSearch bool) ([]byte, bool, error) {
 	fullURL := c.baseURL + path
 
@@ -96,9 +170,7 @@ func (c *Client) getJSON(ctx context.Context, path string, isSearch bool) ([]byt
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 
-	c.mu.RLock()
-	cached, hasCache := c.cache[fullURL]
-	c.mu.RUnlock()
+	cached, hasCache := c.cacheGet(fullURL)
 	if hasCache && cached.etag != "" {
 		req.Header.Set("If-None-Match", cached.etag)
 	}
@@ -121,16 +193,45 @@ func (c *Client) getJSON(ctx context.Context, path string, isSearch bool) ([]byt
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, false, fmt.Errorf("github api %s: status %d: %s", path, resp.StatusCode, truncateErr(body))
+		return nil, false, parseAPIError(path, resp.StatusCode, resp.Header, body)
 	}
 
 	if etag := resp.Header.Get("ETag"); etag != "" {
-		c.mu.Lock()
-		c.cache[fullURL] = cacheEntry{etag: etag, body: body}
-		c.mu.Unlock()
+		c.cachePut(fullURL, etag, body)
 	}
 
 	return body, false, nil
+}
+
+func parseAPIError(path string, statusCode int, h http.Header, body []byte) *APIError {
+	msg := truncateErr(body)
+	var apiBody struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &apiBody) == nil && apiBody.Message != "" {
+		msg = apiBody.Message
+	}
+
+	apiErr := &APIError{
+		Path:       path,
+		StatusCode: statusCode,
+		Message:    msg,
+	}
+	if ra := strings.TrimSpace(h.Get("Retry-After")); ra != "" {
+		if secs, err := strconv.Atoi(ra); err == nil && secs > 0 {
+			apiErr.RetryAfter = time.Duration(secs) * time.Second
+		} else if t, err := http.ParseTime(ra); err == nil {
+			if d := time.Until(t); d > 0 {
+				apiErr.RetryAfter = d
+			}
+		}
+	}
+	if rst := strings.TrimSpace(h.Get("X-RateLimit-Reset")); rst != "" {
+		if unix, err := strconv.ParseInt(rst, 10, 64); err == nil {
+			apiErr.RateLimitReset = time.Unix(unix, 0)
+		}
+	}
+	return apiErr
 }
 
 func (c *Client) updateRateLimit(h http.Header, isSearch bool) {
@@ -210,7 +311,7 @@ type searchIssuesResponse struct {
 // SearchPRs runs a faceted GitHub search scoped to Pull Requests.
 func (c *Client) SearchPRs(ctx context.Context, query string, perPage int) ([]PullRequest, bool, error) {
 	if perPage <= 0 {
-		perPage = 25
+		perPage = 20
 	}
 	scoped := ScopeQueryForType(query, "pr")
 	path := fmt.Sprintf("/search/issues?q=%s&sort=updated&order=desc&per_page=%d", url.QueryEscape(scoped), perPage)
@@ -310,9 +411,9 @@ type prDetailResponse struct {
 	} `json:"base"`
 }
 
-// EnrichPR fetches PR head SHA, mergeability, diff stats, check runs, and reviews (all ETag-cached).
+// EnrichPR fetches PR head SHA, mergeability, diff stats, check runs, commit statuses, and reviews (all ETag-cached).
 func (c *Client) EnrichPR(ctx context.Context, pr PullRequest) (PullRequest, error) {
-	if pr.Repo == "" || pr.Number <= 0 {
+	if !ValidRepo(pr.Repo) || pr.Number <= 0 {
 		return pr, nil
 	}
 
@@ -336,15 +437,22 @@ func (c *Client) EnrichPR(ctx context.Context, pr PullRequest) (PullRequest, err
 	pr.BaseRef = det.Base.Ref
 
 	var wg sync.WaitGroup
-	var checks []CheckRun
+	var checkRuns []CheckRun
+	var commitStatuses []CheckRun
 	var reviews []Review
 
 	if pr.HeadSHA != "" {
-		wg.Add(1)
+		wg.Add(2)
 		go func() {
 			defer wg.Done()
 			if cr, err := c.GetCheckRuns(ctx, pr.Repo, pr.HeadSHA); err == nil {
-				checks = cr
+				checkRuns = cr
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if cs, err := c.GetCommitStatuses(ctx, pr.Repo, pr.HeadSHA); err == nil {
+				commitStatuses = cs
 			}
 		}()
 	}
@@ -358,10 +466,30 @@ func (c *Client) EnrichPR(ctx context.Context, pr PullRequest) (PullRequest, err
 	}()
 
 	wg.Wait()
-	pr.Checks = checks
+	pr.Checks = mergeChecks(checkRuns, commitStatuses)
 	pr.Reviews = reviews
 	pr.Enriched = true
 	return pr, nil
+}
+
+// mergeChecks combines check-runs and legacy commit statuses, avoiding duplicate names.
+func mergeChecks(checkRuns, statuses []CheckRun) []CheckRun {
+	if len(statuses) == 0 {
+		return checkRuns
+	}
+	seen := make(map[string]struct{}, len(checkRuns))
+	out := make([]CheckRun, 0, len(checkRuns)+len(statuses))
+	for _, c := range checkRuns {
+		seen[c.Name] = struct{}{}
+		out = append(out, c)
+	}
+	for _, s := range statuses {
+		if _, exists := seen[s.Name]; !exists {
+			seen[s.Name] = struct{}{}
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 type checkRunsResponse struct {
@@ -378,7 +506,10 @@ type checkRunsResponse struct {
 
 // GetCheckRuns fetches all check runs for a commit SHA (ETag-cached).
 func (c *Client) GetCheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, error) {
-	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", repo, sha)
+	if !ValidRepo(repo) || sha == "" {
+		return nil, fmt.Errorf("invalid repo or sha")
+	}
+	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", repo, url.PathEscape(sha))
 	body, _, err := c.getJSON(ctx, path, false)
 	if err != nil {
 		return nil, err
@@ -417,6 +548,55 @@ func (c *Client) GetCheckRuns(ctx context.Context, repo, sha string) ([]CheckRun
 	return out, nil
 }
 
+type commitStatusResponse struct {
+	Statuses []struct {
+		ID        int64     `json:"id"`
+		Context   string    `json:"context"`
+		State     string    `json:"state"` // pending, success, failure, error
+		TargetURL string    `json:"target_url"`
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+	} `json:"statuses"`
+}
+
+// GetCommitStatuses fetches legacy commit statuses (e.g. Vercel, CircleCI, Jenkins)
+// and normalizes them into CheckRun values (ETag-cached).
+func (c *Client) GetCommitStatuses(ctx context.Context, repo, sha string) ([]CheckRun, error) {
+	if !ValidRepo(repo) || sha == "" {
+		return nil, fmt.Errorf("invalid repo or sha")
+	}
+	path := fmt.Sprintf("/repos/%s/commits/%s/status?per_page=100", repo, url.PathEscape(sha))
+	body, _, err := c.getJSON(ctx, path, false)
+	if err != nil {
+		return nil, err
+	}
+
+	var raw commitStatusResponse
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, err
+	}
+
+	out := make([]CheckRun, 0, len(raw.Statuses))
+	for _, s := range raw.Statuses {
+		status := "completed"
+		conclusion := s.State
+		if s.State == "pending" {
+			status = "in_progress"
+			conclusion = ""
+		}
+		out = append(out, CheckRun{
+			ID:         s.ID,
+			Name:       s.Context,
+			Status:     status,
+			Conclusion: conclusion,
+			HTMLURL:    s.TargetURL,
+			StartedAt:  s.CreatedAt,
+			UpdatedAt:  s.UpdatedAt,
+		})
+	}
+	return out, nil
+}
+
 type prReviewItem struct {
 	User struct {
 		Login string `json:"login"`
@@ -426,6 +606,9 @@ type prReviewItem struct {
 
 // GetPRReviews fetches PR reviews and collapses them to the latest decision per reviewer.
 func (c *Client) GetPRReviews(ctx context.Context, repo string, number int) ([]Review, error) {
+	if !ValidRepo(repo) || number <= 0 {
+		return nil, fmt.Errorf("invalid repo or pr number")
+	}
 	path := fmt.Sprintf("/repos/%s/pulls/%d/reviews?per_page=100", repo, number)
 	body, _, err := c.getJSON(ctx, path, false)
 	if err != nil {
@@ -469,6 +652,43 @@ func (c *Client) GetPRReviews(ctx context.Context, repo string, number int) ([]R
 	return out, nil
 }
 
+type repoSettingsResponse struct {
+	AllowMergeCommit *bool `json:"allow_merge_commit"`
+	AllowSquashMerge *bool `json:"allow_squash_merge"`
+	AllowRebaseMerge *bool `json:"allow_rebase_merge"`
+}
+
+// GetRepoMergeSettings fetches which merge methods a repository allows (ETag-cached).
+func (c *Client) GetRepoMergeSettings(ctx context.Context, repo string) (RepoMergeSettings, error) {
+	if !ValidRepo(repo) {
+		return RepoMergeSettings{AllowMergeCommit: true}, fmt.Errorf("invalid repo %q", repo)
+	}
+	path := fmt.Sprintf("/repos/%s", repo)
+	body, _, err := c.getJSON(ctx, path, false)
+	if err != nil {
+		return RepoMergeSettings{}, err
+	}
+	var raw repoSettingsResponse
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return RepoMergeSettings{}, err
+	}
+	s := RepoMergeSettings{
+		AllowMergeCommit: true,
+		AllowSquashMerge: true,
+		AllowRebaseMerge: true,
+	}
+	if raw.AllowMergeCommit != nil {
+		s.AllowMergeCommit = *raw.AllowMergeCommit
+	}
+	if raw.AllowSquashMerge != nil {
+		s.AllowSquashMerge = *raw.AllowSquashMerge
+	}
+	if raw.AllowRebaseMerge != nil {
+		s.AllowRebaseMerge = *raw.AllowRebaseMerge
+	}
+	return s, nil
+}
+
 type workflowRunsResponse struct {
 	WorkflowRuns []struct {
 		ID           int64     `json:"id"`
@@ -492,7 +712,7 @@ type workflowRunsResponse struct {
 
 // ListWorkflowRuns fetches recent GitHub Actions workflow runs for a repo (ETag-cached).
 func (c *Client) ListWorkflowRuns(ctx context.Context, repo string, perPage int) ([]WorkflowRun, bool, error) {
-	if repo == "" {
+	if !ValidRepo(repo) {
 		return nil, false, nil
 	}
 	if perPage <= 0 {
@@ -552,6 +772,9 @@ type workflowJobsResponse struct {
 
 // ListWorkflowJobs fetches the jobs for a single workflow run (ETag-cached).
 func (c *Client) ListWorkflowJobs(ctx context.Context, repo string, runID int64) ([]WorkflowJob, error) {
+	if !ValidRepo(repo) || runID <= 0 {
+		return nil, fmt.Errorf("invalid repo or run id")
+	}
 	path := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?per_page=100", repo, runID)
 	body, _, err := c.getJSON(ctx, path, false)
 	if err != nil {
@@ -588,16 +811,19 @@ func (c *Client) ListWorkflowJobs(ctx context.Context, repo string, runID int64)
 	return jobs, nil
 }
 
-// MergePR merges a pull request via GitHub's REST API, passing sha when non-empty
-// to prevent merging if a new commit was pushed since the PR was last loaded.
-func (c *Client) MergePR(ctx context.Context, repo string, number int, sha string) error {
-	if repo == "" || number <= 0 {
+// MergePR merges a pull request via GitHub's REST API, passing sha (to prevent merging stale commits)
+// and optional mergeMethod ("merge", "squash", or "rebase").
+func (c *Client) MergePR(ctx context.Context, repo string, number int, sha, mergeMethod string) error {
+	if !ValidRepo(repo) || number <= 0 {
 		return errors.New("invalid pull request target")
 	}
 	path := fmt.Sprintf("/repos/%s/pulls/%d/merge", repo, number)
 	payload := map[string]string{}
 	if sha != "" {
 		payload["sha"] = sha
+	}
+	if mergeMethod != "" {
+		payload["merge_method"] = mergeMethod
 	}
 	rawBody, err := json.Marshal(payload)
 	if err != nil {
@@ -628,18 +854,9 @@ func (c *Client) MergePR(ctx context.Context, repo string, number int, sha strin
 		return err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var apiErr struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(body, &apiErr) == nil && apiErr.Message != "" {
-			return fmt.Errorf("merge #%d failed: %s", number, apiErr.Message)
-		}
-		return fmt.Errorf("merge #%d failed (status %d): %s", number, resp.StatusCode, truncateErr(body))
+		return parseAPIError(path, resp.StatusCode, resp.Header, body)
 	}
 
-	// Clear cached ETags so the immediate refresh picks up the merged state cleanly.
-	c.mu.Lock()
-	c.cache = make(map[string]cacheEntry)
-	c.mu.Unlock()
+	c.cacheClear()
 	return nil
 }

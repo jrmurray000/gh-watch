@@ -1,6 +1,10 @@
 package github
 
-import "time"
+import (
+	"fmt"
+	"strconv"
+	"time"
+)
 
 // CIStatus summarizes a check run, workflow run, or aggregate PR CI status.
 type CIStatus string
@@ -22,7 +26,45 @@ const (
 	ReviewChangesRequested ReviewStatus = "changes_requested"
 )
 
-// CheckRun represents a single CI check (e.g., a GitHub Actions job or external check).
+// APIError is a typed GitHub API error carrying status code and retry hints.
+type APIError struct {
+	Path           string
+	StatusCode     int
+	Message        string
+	RetryAfter     time.Duration
+	RateLimitReset time.Time
+}
+
+func (e *APIError) Error() string {
+	if e.Message != "" {
+		return fmt.Sprintf("github api %s: status %d: %s", e.Path, e.StatusCode, e.Message)
+	}
+	return fmt.Sprintf("github api %s: status %d", e.Path, e.StatusCode)
+}
+
+// RepoMergeSettings records which merge strategies a repository allows.
+type RepoMergeSettings struct {
+	AllowMergeCommit bool
+	AllowSquashMerge bool
+	AllowRebaseMerge bool
+}
+
+// statusFrom normalizes GitHub's (status, conclusion) pair into a CIStatus.
+func statusFrom(status, conclusion string) CIStatus {
+	if status != "completed" {
+		return CIPending
+	}
+	switch conclusion {
+	case "success", "neutral", "skipped":
+		return CISuccess
+	case "":
+		return CIPending
+	default:
+		return CIFailure
+	}
+}
+
+// CheckRun represents a single CI check (GitHub Actions check-run or legacy commit status).
 type CheckRun struct {
 	ID         int64
 	Name       string
@@ -35,17 +77,7 @@ type CheckRun struct {
 
 // AggregateStatus converts Status/Conclusion into a normalized CIStatus.
 func (c CheckRun) AggregateStatus() CIStatus {
-	if c.Status != "completed" {
-		return CIPending
-	}
-	switch c.Conclusion {
-	case "success", "neutral", "skipped":
-		return CISuccess
-	case "":
-		return CIPending
-	default:
-		return CIFailure
-	}
+	return statusFrom(c.Status, c.Conclusion)
 }
 
 // Review represents the latest meaningful review decision by a single user.
@@ -81,10 +113,10 @@ type PullRequest struct {
 
 // Key uniquely identifies a PR across repos.
 func (p PullRequest) Key() string {
-	return p.Repo + "#" + itoa(p.Number)
+	return p.Repo + "#" + strconv.Itoa(p.Number)
 }
 
-// CIState aggregates all check-runs on this PR.
+// CIState aggregates all check-runs and commit statuses on this PR.
 func (p PullRequest) CIState() CIStatus {
 	if len(p.Checks) == 0 {
 		return CINone
@@ -159,7 +191,7 @@ type Issue struct {
 
 // Key uniquely identifies an issue across repos.
 func (i Issue) Key() string {
-	return i.Repo + "#" + itoa(i.Number)
+	return i.Repo + "#" + strconv.Itoa(i.Number)
 }
 
 // WorkflowStep represents a single step inside a GitHub Actions job.
@@ -172,17 +204,7 @@ type WorkflowStep struct {
 
 // AggregateStatus converts step status/conclusion to CIStatus.
 func (s WorkflowStep) AggregateStatus() CIStatus {
-	if s.Status != "completed" {
-		return CIPending
-	}
-	switch s.Conclusion {
-	case "success", "neutral", "skipped":
-		return CISuccess
-	case "":
-		return CIPending
-	default:
-		return CIFailure
-	}
+	return statusFrom(s.Status, s.Conclusion)
 }
 
 // WorkflowJob represents a single job inside a GitHub Actions workflow run.
@@ -199,17 +221,7 @@ type WorkflowJob struct {
 
 // AggregateStatus converts job status/conclusion to CIStatus.
 func (j WorkflowJob) AggregateStatus() CIStatus {
-	if j.Status != "completed" {
-		return CIPending
-	}
-	switch j.Conclusion {
-	case "success", "neutral", "skipped":
-		return CISuccess
-	case "":
-		return CIPending
-	default:
-		return CIFailure
-	}
+	return statusFrom(j.Status, j.Conclusion)
 }
 
 // WorkflowRun represents a GitHub Actions workflow run.
@@ -235,22 +247,12 @@ type WorkflowRun struct {
 
 // Key uniquely identifies a workflow run.
 func (w WorkflowRun) Key() string {
-	return w.Repo + ":run:" + itoa64(w.ID)
+	return w.Repo + ":run:" + strconv.FormatInt(w.ID, 10)
 }
 
 // AggregateStatus converts run status/conclusion to CIStatus.
 func (w WorkflowRun) AggregateStatus() CIStatus {
-	if w.Status != "completed" {
-		return CIPending
-	}
-	switch w.Conclusion {
-	case "success", "neutral", "skipped":
-		return CISuccess
-	case "":
-		return CIPending
-	default:
-		return CIFailure
-	}
+	return statusFrom(w.Status, w.Conclusion)
 }
 
 // RateLimit tracks remaining GitHub API quotas.
@@ -261,48 +263,4 @@ type RateLimit struct {
 	SearchRemaining int
 	SearchLimit     int
 	SearchReset     time.Time
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
-}
-
-func itoa64(n int64) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [24]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
