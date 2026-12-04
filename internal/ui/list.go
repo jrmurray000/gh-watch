@@ -236,7 +236,7 @@ func (m Model) prConflictGlyph(pr gh.PullRequest) string {
 	if pr.MergeableState == "dirty" {
 		return styleRed.Render("✗")
 	}
-	return styleMuted.Render("·")
+	return styleMuted.Render(iconMutedDot)
 }
 
 func (m Model) prReviewGlyph(pr gh.PullRequest) string {
@@ -254,7 +254,7 @@ func (m Model) prReviewGlyph(pr gh.PullRequest) string {
 		if pr.ReviewThreadsUnresolved > 0 {
 			return styleYellow.Render("○")
 		}
-		return styleMuted.Render("·")
+		return styleMuted.Render(iconMutedDot)
 	}
 }
 

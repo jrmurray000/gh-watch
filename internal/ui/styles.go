@@ -55,12 +55,13 @@ var (
 )
 
 const (
-	// Column header icons matching dlvhdr/gh-dash (with strict 1-cell ⌥ for merge/conflicts).
+	// Column header icons matching dlvhdr/gh-dash.
 	iconHeaderReview   = "󰯢"
 	iconHeaderChecks   = ""
-	iconHeaderConflict = "⌥"
+	iconHeaderConflict = ""
 	iconHeaderIssue    = ""
 	iconHeaderUpdated  = "󱦻"
+	iconMutedDot       = "󰧞" // nf-md-circle_small (PUA glyph so Ghostty centers it identically to Nerd Font headers)
 )
 
 // padCenterStyled centers a (possibly ANSI-styled) glyph inside a fixed column width w.
