@@ -67,11 +67,16 @@ func (m Model) renderPRList(w int) []renderedLine {
 			titleStyle = styleSelTitle
 		}
 
+		prefixStyle := styleMuted
+		if pr.MergeableState == "dirty" {
+			prefixStyle = styleRed
+		}
+
 		rowText := " " +
 			padCenterStyled(revGlyph, revColW) +
 			padCenterStyled(ciGlyph, ciColW) +
 			" " +
-			styleMuted.Render(prefix) +
+			prefixStyle.Render(prefix) +
 			titleStyle.Render(title)
 		if showAge {
 			rowText += padLeftStyled(styleMuted.Render(formatAge(pr.UpdatedAt))+" ", ageColW)
@@ -232,9 +237,6 @@ func (m Model) ciGlyph(st gh.CIStatus) string {
 }
 
 func (m Model) prReviewGlyph(pr gh.PullRequest) string {
-	if pr.MergeableState == "dirty" {
-		return styleRed.Render("!")
-	}
 	switch pr.ReviewState() {
 	case gh.ReviewApproved:
 		if pr.ReviewThreadsUnresolved > 0 {

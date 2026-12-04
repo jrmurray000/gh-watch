@@ -595,6 +595,17 @@ func TestUnresolvedReviewThreadsNotGreen(t *testing.T) {
 		t.Fatalf("expected '○' in review column when unresolved threads remain, got %q", g)
 	}
 
+	// Merge conflicts (dirty) must NOT override the Reviews column.
+	dirtyPR := gh.PullRequest{
+		Repo:           "acme/app",
+		Number:         202,
+		MergeableState: "dirty",
+		Reviews:        []gh.Review{{Author: "alice", State: "APPROVED"}},
+	}
+	if g := ansi.Strip(m.prReviewGlyph(dirtyPR)); g != "✓" {
+		t.Fatalf("expected approved dirty PR to keep '✓' in Reviews column, got %q", g)
+	}
+
 	// Comments summary card should show 2/3 and include yellow bar segment (not all green).
 	card := m.renderPRMergeCard(pr, 60)
 	var joined strings.Builder
