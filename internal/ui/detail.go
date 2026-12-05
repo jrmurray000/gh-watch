@@ -74,15 +74,10 @@ func (m Model) renderPRDetailPane(pr gh.PullRequest, w int) []renderedLine {
 		lines = append(lines, renderedLine{text: " " + styleBold.Render(tl)})
 	}
 
-	// Author, branch, diff stats, state badges
+	// Author, diff stats, comments, updated age (mergeability is summarized in the card below)
 	var metaParts []string
 	if pr.Draft {
 		metaParts = append(metaParts, "DRAFT")
-	}
-	if pr.MergeableState == "dirty" {
-		metaParts = append(metaParts, "CONFLICT")
-	} else if pr.MergeableState != "" && pr.MergeableState != "unknown" {
-		metaParts = append(metaParts, pr.MergeableState)
 	}
 	if pr.Author != "" {
 		metaParts = append(metaParts, "@"+pr.Author)
@@ -95,11 +90,7 @@ func (m Model) renderPRDetailPane(pr gh.PullRequest, w int) []renderedLine {
 	}
 	metaParts = append(metaParts, "upd "+formatAge(pr.UpdatedAt))
 	for _, ml := range wrapText(strings.Join(metaParts, " • "), avail) {
-		st := styleMuted
-		if strings.Contains(ml, "CONFLICT") {
-			st = styleBadgeWarn
-		}
-		lines = append(lines, renderedLine{text: " " + st.Render(ml)})
+		lines = append(lines, renderedLine{text: " " + styleMuted.Render(ml)})
 	}
 
 	if pr.HeadRef != "" && pr.BaseRef != "" {

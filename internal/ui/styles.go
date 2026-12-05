@@ -53,7 +53,6 @@ var (
 
 	styleColHeader     = lipgloss.NewStyle().Foreground(colorMuted).Bold(true)
 	styleDetailSection = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
-	styleBadgeWarn     = lipgloss.NewStyle().Foreground(colorRed).Bold(true)
 )
 
 const (
