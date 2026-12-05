@@ -250,3 +250,11 @@ func TestGetPRReviewThreads(t *testing.T) {
 		t.Fatalf("got (%d, %d, %d), want (3, 2, 1)", tot, res, unres)
 	}
 }
+
+func TestParseAPIErrorIncludesNestedValidationMessage(t *testing.T) {
+	body := []byte(`{"message":"Validation Failed","errors":[{"message":"The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them.","resource":"Search","field":"q","code":"invalid"}]}`)
+	apiErr := parseAPIError("/search/issues", http.StatusUnprocessableEntity, make(http.Header), body)
+	if !strings.Contains(apiErr.Message, "Validation Failed") || !strings.Contains(apiErr.Message, "cannot be searched") {
+		t.Fatalf("expected nested validation error detail, got %q", apiErr.Message)
+	}
+}

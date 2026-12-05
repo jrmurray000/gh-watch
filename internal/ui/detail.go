@@ -11,6 +11,17 @@ import (
 	gh "github.com/jrmurray000/gh-watch/internal/github"
 )
 
+func renderDetailError(errMsg string, w int) []renderedLine {
+	avail := max(8, w-2)
+	lines := []renderedLine{
+		{text: " " + styleRed.Render("✗ Error")},
+	}
+	for _, l := range wrapText(errMsg, avail) {
+		lines = append(lines, renderedLine{text: " " + styleMuted.Render(l)})
+	}
+	return lines
+}
+
 func (m Model) renderDetailPane(w int) []renderedLine {
 	if w < 12 {
 		return nil
@@ -19,18 +30,27 @@ func (m Model) renderDetailPane(w int) []renderedLine {
 	case TabPRs:
 		idx := m.tabs[TabPRs].selected
 		if idx < 0 || idx >= len(m.prs) {
+			if m.tabs[TabPRs].err != "" {
+				return renderDetailError(m.tabs[TabPRs].err, w)
+			}
 			return []renderedLine{{text: styleMuted.Render(" Select a pull request to view details.")}}
 		}
 		return m.renderPRDetailPane(m.prs[idx], w)
 	case TabIssues:
 		idx := m.tabs[TabIssues].selected
 		if idx < 0 || idx >= len(m.issues) {
+			if m.tabs[TabIssues].err != "" {
+				return renderDetailError(m.tabs[TabIssues].err, w)
+			}
 			return []renderedLine{{text: styleMuted.Render(" Select an issue to view details.")}}
 		}
 		return m.renderIssueDetailPane(m.issues[idx], w)
 	case TabActions:
 		idx := m.tabs[TabActions].selected
 		if idx < 0 || idx >= len(m.actions) {
+			if m.tabs[TabActions].err != "" {
+				return renderDetailError(m.tabs[TabActions].err, w)
+			}
 			return []renderedLine{{text: styleMuted.Render(" Select a workflow run to view details.")}}
 		}
 		return m.renderActionDetailPane(m.actions[idx], w)

@@ -23,10 +23,30 @@ func (m Model) renderMasterList(w int) []renderedLine {
 	}
 }
 
+func renderListError(errMsg string, w int) []renderedLine {
+	avail := max(8, w-3)
+	wrapped := wrapText(errMsg, avail)
+	if len(wrapped) == 0 {
+		return []renderedLine{{text: styleRed.Render(" ✗ " + truncate(errMsg, avail))}}
+	}
+	lines := make([]renderedLine, 0, len(wrapped))
+	for i, l := range wrapped {
+		prefix := "   "
+		if i == 0 {
+			prefix = " ✗ "
+		}
+		lines = append(lines, renderedLine{text: styleRed.Render(prefix + l)})
+	}
+	return lines
+}
+
 func (m Model) renderPRList(w int) []renderedLine {
 	if len(m.prs) == 0 {
 		if m.tabs[TabPRs].loading {
 			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading pull requests…", w-3))}}
+		}
+		if m.tabs[TabPRs].err != "" {
+			return renderListError(m.tabs[TabPRs].err, w)
 		}
 		return []renderedLine{{text: styleMuted.Render(" " + truncate("No pull requests match filter.", w-1))}}
 	}
@@ -97,6 +117,9 @@ func (m Model) renderIssueList(w int) []renderedLine {
 		if m.tabs[TabIssues].loading {
 			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading issues…", w-3))}}
 		}
+		if m.tabs[TabIssues].err != "" {
+			return renderListError(m.tabs[TabIssues].err, w)
+		}
 		return []renderedLine{{text: styleMuted.Render(" " + truncate("No issues match filter.", w-1))}}
 	}
 
@@ -157,6 +180,9 @@ func (m Model) renderActionsList(w int) []renderedLine {
 	if len(m.actions) == 0 {
 		if m.tabs[TabActions].loading {
 			return []renderedLine{{text: " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(truncate(" Loading workflow runs…", w-3))}}
+		}
+		if m.tabs[TabActions].err != "" {
+			return renderListError(m.tabs[TabActions].err, w)
 		}
 		return []renderedLine{{text: styleMuted.Render(" " + truncate("No workflow runs found.", w-1))}}
 	}

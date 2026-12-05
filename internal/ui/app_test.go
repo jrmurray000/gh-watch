@@ -701,3 +701,48 @@ func TestWrapTextHTMLWithoutNewlines(t *testing.T) {
 		t.Fatalf("expected HTML entities unescaped, got %q", joined)
 	}
 }
+
+func TestApplyQueryClearsPreviousResultsAndShowsError(t *testing.T) {
+	m := newTestModel()
+	m.prs = []gh.PullRequest{{Repo: "acme/app", Number: 7, Title: "Old PR"}}
+	m.issues = []gh.Issue{{Repo: "acme/app", Number: 3, Title: "Old issue"}}
+	m.actions = []gh.WorkflowRun{{Repo: "acme/app", ID: 99, Name: "CI"}}
+
+	m, _ = m.applyQuery("repo:nonexistent/nope is:open")
+	if len(m.prs) != 0 || len(m.issues) != 0 || len(m.actions) != 0 {
+		t.Fatalf("expected applyQuery to clear previous items, got prs=%d issues=%d actions=%d", len(m.prs), len(m.issues), len(m.actions))
+	}
+
+	// Simulate 422 Validation Failed response for the invalid repo query.
+	next, _ := m.Update(prsLoadedMsg{
+		gen:   m.tabs[TabPRs].gen,
+		query: m.query,
+		err: &gh.APIError{
+			StatusCode: 422,
+			Message:    "Validation Failed: The listed users and repositories cannot be searched",
+		},
+	})
+	m = next.(Model)
+
+	if len(m.prs) != 0 {
+		t.Fatalf("expected PR list to remain empty on error, got %d", len(m.prs))
+	}
+	listLines := m.renderPRList(50)
+	var listText strings.Builder
+	for _, l := range listLines {
+		listText.WriteString(l.text)
+		listText.WriteByte('\n')
+	}
+	if !strings.Contains(listText.String(), "Validation Failed") {
+		t.Fatalf("expected error message in PR list pane, got %q", listText.String())
+	}
+	detailLines := m.renderDetailPane(50)
+	var detailText strings.Builder
+	for _, l := range detailLines {
+		detailText.WriteString(l.text)
+		detailText.WriteByte('\n')
+	}
+	if !strings.Contains(detailText.String(), "Validation Failed") {
+		t.Fatalf("expected error message in detail pane, got %q", detailText.String())
+	}
+}

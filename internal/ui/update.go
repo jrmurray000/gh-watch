@@ -407,9 +407,14 @@ func (m Model) handleAction(act uiActionMsg) (tea.Model, tea.Cmd) {
 	case actionSelectRepo:
 		m.repoMenuOpen = false
 		m.selectedRepo = act.value
+		m.actions = nil
 		m.detailScroll = 0
 		m.tabs[TabActions].gen++
 		m.tabs[TabActions].loading = true
+		m.tabs[TabActions].selected = 0
+		m.tabs[TabActions].selectedKey = ""
+		m.tabs[TabActions].scroll = 0
+		m.tabs[TabActions].err = ""
 		m.tabs[TabActions].pausedQuery = ""
 		return m, m.batchWithSpinner(m.fetchActionsCmd())
 	case actionSelectItem:
@@ -463,10 +468,18 @@ func (m Model) applyQuery(q string) (Model, tea.Cmd) {
 	m.query = q
 	m.queryRepos = gh.ExtractRepos(q)
 	m.filterInput.SetValue(q)
+	m.prs = nil
+	m.issues = nil
+	m.actions = nil
+	m.mergeArmedKey = ""
+	m.statusNotice = ""
 	for i := range m.tabs {
 		m.tabs[i].gen++
 		m.tabs[i].loading = true
+		m.tabs[i].selected = 0
+		m.tabs[i].selectedKey = ""
 		m.tabs[i].scroll = 0
+		m.tabs[i].err = ""
 		m.tabs[i].pausedQuery = ""
 		m.tabs[i].errCount = 0
 		m.tabs[i].retryAfter = 0

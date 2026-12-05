@@ -207,9 +207,26 @@ func parseAPIError(path string, statusCode int, h http.Header, body []byte) *API
 	msg := truncateErr(body)
 	var apiBody struct {
 		Message string `json:"message"`
+		Errors  []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
-	if json.Unmarshal(body, &apiBody) == nil && apiBody.Message != "" {
-		msg = apiBody.Message
+	if json.Unmarshal(body, &apiBody) == nil {
+		var detail string
+		for _, e := range apiBody.Errors {
+			if strings.TrimSpace(e.Message) != "" {
+				detail = strings.TrimSpace(e.Message)
+				break
+			}
+		}
+		switch {
+		case apiBody.Message != "" && detail != "":
+			msg = apiBody.Message + ": " + detail
+		case apiBody.Message != "":
+			msg = apiBody.Message
+		case detail != "":
+			msg = detail
+		}
 	}
 
 	apiErr := &APIError{
