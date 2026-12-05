@@ -2,6 +2,14 @@
 
 A lightweight, mouse-friendly terminal UI for watching live **GitHub Pull Requests, Issues, and Actions** inside a narrow pane of a terminal multiplexer (such as [`herdr`](https://herdr.dev)) alongside running AI coding agents.
 
+### Narrow sidebar (top/bottom split alongside an agent in `herdr`)
+
+![gh-watch narrow sidebar layout alongside an AI coding agent in herdr](docs/screenshots/sidebar.png)
+
+### Wide layout (left/right split)
+
+![gh-watch wide left/right master-detail layout](docs/screenshots/wide.png)
+
 ## Features
 
 - **Mouse-first, keyboard-complete:** Left-click tabs, filter bar, presets, repo selector, list rows, check/job links, `[Open ↗]`, and `[Merge]`; scroll list and detail panes independently with the mouse wheel. Designed for `herdr` (SGR cell mouse reporting, no right-click required).
@@ -58,16 +66,19 @@ Flags:
 
 | Mouse | Keyboard | Action |
 | :--- | :--- | :--- |
-| Left-click tab | `1` / `2` / `3` / `Tab` | Switch between PRs, Issues, Actions |
+| Left-click tab | `1` / `2` / `3`, `Tab` / `Shift+Tab` | Switch between PRs, Issues, and Actions tabs |
 | Left-click list / detail pane | `Space` | Toggle keyboard focus between list and detail panes |
-| Left-click row / scroll pane | `j` / `k` or `↓` / `↑` | Move selection (list focused) or scroll (detail focused) |
-| Scroll wheel over either pane | `Ctrl+d` / `Ctrl+u`, `Shift+J/K`, `PgUp` / `PgDn` | Scroll detail pane directly |
-| Left-click `[Open ↗]` or check/job | `Enter` / `o` | Open in browser |
-| Left-click `[Merge]` → `[Confirm?]` | `m` to arm, `m`/`y` to confirm, `Esc` to cancel | Merge a Ready-to-merge PR |
-| Left-click filter bar | `/` | Edit faceted search query (`Enter` apply, `Esc` cancel) |
-| Left-click `[▾]` | `p` | Open saved filter presets |
-| Left-click `↻ Xs ago` in footer | `r` | Manual refresh |
-| — | `q` / `Ctrl+c` / `Ctrl+z` | Quit or suspend |
+| Left-click row | `j` / `k` or `↓` / `↑` | Move selection (list focused) or scroll (detail focused) |
+| Scroll wheel over either pane | `Ctrl+d` / `Ctrl+u`, `Shift+J` / `Shift+K`, `Shift+↓` / `Shift+↑`, `PgDn` / `PgUp` | Scroll detail pane directly (regardless of focus) |
+| Left-click `[Open ↗]` or check/job | `Enter` / `o` | Open selected item (or clicked check/job) in browser |
+| Left-click `[Merge]` → `[Confirm?]` | `m` to arm, `m` / `y` to confirm, `Esc` to cancel | Merge a ready-to-merge PR |
+| Left-click filter bar | `/` | Edit faceted search query (`Enter` to apply, `Esc` to cancel) |
+| Left-click `[▾]` | `p` | Toggle saved filter presets menu |
+| Left-click `Repo:` chip (Actions tab) | — | Toggle Actions repository selector |
+| Left-click `↻ Xs ago` in footer | `r` | Manual refresh of active tab |
+| — | `Esc` | Close open menus, cancel filter edit, or disarm merge |
+| — | `q` / `Ctrl+c` | Quit (`Ctrl+c` works from any mode) |
+| — | `Ctrl+z` | Suspend process (works from any mode) |
 
 ### Optional Config (`~/.config/gh-watch/config.yml`)
 
