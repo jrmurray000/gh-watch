@@ -1,26 +1,27 @@
 # gh-watch
 
-A lightweight, mouse-friendly terminal UI for watching live **GitHub Pull Requests, Issues, and Actions** inside a narrow pane of a terminal multiplexer (such as [`herdr`](https://herdr.dev)) alongside running AI coding agents.
+A lightweight, mouse-friendly terminal UI for watching live **GitHub Pull Requests, Issues, and Actions**. Designed primarily to work  inside a narrow pane of a terminal multiplexer (such as tmux or [`herdr`](https://herdr.dev)) alongside AI coding agents, but it runs fine in a standalone terminal window.
 
-### Narrow sidebar (top/bottom split alongside an agent in `herdr`)
+watch is a lighter, actively synced alternative to richer Github TUI clients like the excellent `gh dash` [see here](https://github.com/dlvhdr/gh-dash) for anyone looking to monitor PR and Action status in the same window as coding agents and files.
+
+### Narrow sidebar (top/bottom split alongside an agent pane)
 
 ![gh-watch narrow sidebar layout alongside an AI coding agent in herdr](docs/screenshots/sidebar.png)
 
-### Wide layout (left/right split)
+### Wide layout (left/right split when column space allows)
 
 ![gh-watch wide left/right master-detail layout](docs/screenshots/wide.png)
 
 ## Features
 
-- **Mouse-first, keyboard-complete:** Left-click tabs, filter bar, presets, repo selector, list rows, check/job links, `[Open ↗]`, and `[Merge]`; scroll list and detail panes independently with the mouse wheel. Designed for `herdr` (SGR cell mouse reporting, no right-click required).
-- **Responsive master-detail layout:** Splits **top/bottom** in narrow sidebars (< 80 cols) and **left/right** when widened (≥ 80 cols), with configurable `--list-percent` / `--detail-percent`.
+- **Mouse and keyboard compatible:** Designed to handle mouse inputs for navigation and scrolling with the mouse wheel, but everythign works keyboard only as well.
+- **Responsive layout:** Splits **top/bottom** in narrow sidebars (< 80 cols) and **left/right** when widened (≥ 80 cols), with configurable `--list-percent` / `--detail-percent`.
 - **Rich detail views:**
-  - **PRs:** GitHub-style mergeability summary card (`Checks` / `Comments` / `Approvals` bars + inline `Merge` button with confirmation when ready to merge), reviews, clickable check-runs, and PR description.
-  - **Issues:** State, labels, assignees, milestone, and wrapped issue description.
+  - **PRs:** Mergeability summary card (`Checks` / `Comments` / `Approvals`), merge button, reviews, check run status, and PR description.
+  - **Issues:** State, labels, assignees, milestone, and issue description.
   - **Actions:** Run metadata, clickable jobs with step counts, and step-level breakdown for active/failing jobs.
-- **Fast live polling without burning rate limits:** Core REST endpoints (PR details, check-runs, commit statuses, reviews, Actions runs/jobs) use `ETag` / `If-None-Match` conditional caching (`304 Not Modified` costs 0 core quota), while `/search/issues` respects GitHub's 30 req/min search quota with adaptive intervals, `Retry-After` handling, and automatic low-quota / error backoff.
-- **Faceted search:** Driven by standard GitHub search qualifiers (`repo:owner/name is:open`, `author:@me`, `review-requested:@me`, etc.) with saved presets.
-- **Actions repo selector:** Automatically follows `repo:` in your filter, or shows a clickable repo picker on the Actions tab when viewing cross-repo queries.
+- **Fast live polling without burning rate limits:** Uses `ETag` / `If-None-Match` conditional caching to poll, which greatly reduces impact on Github rate limits. Search (`/search/issues`) respects GitHub's 30 req/min search quota with adaptive intervals, `Retry-After` handling, and automatic low-quota / error backoff.
+- **Faceted search:** Uses standard GitHub search qualifiers (`repo:owner/name is:open`, `author:@me`, `review-requested:@me`, etc.) with saved presets.
 
 ## Install as a `gh` CLI Extension
 
@@ -98,4 +99,8 @@ presets:
 
 ## License
 
+Free as in beer _and_ speech. Eternal salvation or triple your money back.
+
 [MIT](LICENSE)
+
+
