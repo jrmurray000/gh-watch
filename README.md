@@ -2,7 +2,7 @@
 
 A lightweight, mouse-friendly terminal UI for watching live **GitHub Pull Requests, Issues, and Actions**. Designed primarily to work  inside a narrow pane of a terminal multiplexer (such as tmux or [`herdr`](https://herdr.dev)) alongside AI coding agents, but it runs fine in a standalone terminal window.
 
-watch is a lighter, actively synced alternative to richer Github TUI clients like the excellent `gh dash` [see here](https://github.com/dlvhdr/gh-dash) for anyone looking to monitor PR and Action status in the same window as coding agents and files.
+watch is a lighter, actively synced alternative to richer Github TUI clients like the excellent `gh dash` ([see here](https://github.com/dlvhdr/gh-dash)) for anyone looking to monitor PR and Action status in the same window as coding agents and files.
 
 ### Narrow sidebar (top/bottom split alongside an agent pane)
 
