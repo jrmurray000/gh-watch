@@ -278,11 +278,15 @@ func formatDuration(start, end time.Time) string {
 	if d < 0 {
 		d = 0
 	}
-	secs := int(d.Seconds())
+	secs := int(d.Round(time.Second).Seconds())
 	if secs < 60 {
 		return fmt.Sprintf("%ds", secs)
 	}
-	return fmt.Sprintf("%dm%02ds", secs/60, secs%60)
+	mins := secs / 60
+	if mins < 60 {
+		return fmt.Sprintf("%dm%02ds", mins, secs%60)
+	}
+	return fmt.Sprintf("%dh%02dm", mins/60, mins%60)
 }
 
 var (

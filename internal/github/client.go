@@ -836,6 +836,7 @@ type workflowRunsResponse struct {
 		RunAttempt   int       `json:"run_attempt"`
 		HTMLURL      string    `json:"html_url"`
 		CreatedAt    time.Time `json:"created_at"`
+		RunStartedAt time.Time `json:"run_started_at"`
 		UpdatedAt    time.Time `json:"updated_at"`
 		Actor        struct {
 			Login string `json:"login"`
@@ -879,6 +880,7 @@ func (c *Client) ListWorkflowRuns(ctx context.Context, repo string, perPage int)
 			RunAttempt:   r.RunAttempt,
 			HTMLURL:      r.HTMLURL,
 			CreatedAt:    r.CreatedAt,
+			RunStartedAt: r.RunStartedAt,
 			UpdatedAt:    r.UpdatedAt,
 		})
 	}

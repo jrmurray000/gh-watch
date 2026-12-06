@@ -746,3 +746,50 @@ func TestApplyQueryClearsPreviousResultsAndShowsError(t *testing.T) {
 		t.Fatalf("expected error message in detail pane, got %q", detailText.String())
 	}
 }
+
+func TestActionsListShowsStaticRunDurationForCompletedRuns(t *testing.T) {
+	now := time.Now()
+	m := newTestModel()
+	m.activeTab = TabActions
+	m.queryRepos = []string{"acme/app"}
+	m.actions = []gh.WorkflowRun{
+		{
+			ID:           1,
+			Repo:         "acme/app",
+			Name:         "CI",
+			HeadBranch:   "main",
+			Status:       "completed",
+			Conclusion:   "success",
+			CreatedAt:    now.Add(-20 * time.Minute),
+			RunStartedAt: now.Add(-3*time.Minute - 25*time.Second),
+			UpdatedAt:    now.Add(-10 * time.Second), // finished 10s ago after running 3m15s
+		},
+		{
+			ID:         2,
+			Repo:       "acme/app",
+			Name:       "Deploy",
+			HeadBranch: "main",
+			Status:     "queued",
+			CreatedAt:  now.Add(-45 * time.Second),
+			UpdatedAt:  now.Add(-45 * time.Second),
+		},
+	}
+
+	lines := m.renderActionsList(50)
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 action rows, got %d", len(lines))
+	}
+	if !strings.Contains(lines[0].text, "3m15s") {
+		t.Fatalf("expected completed run row to show static duration 3m15s, got %q", lines[0].text)
+	}
+	if strings.Contains(lines[0].text, "10s") {
+		t.Fatalf("expected completed run row NOT to show age since UpdatedAt (10s), got %q", lines[0].text)
+	}
+	if strings.Contains(lines[1].text, "45s") {
+		t.Fatalf("expected queued run row NOT to show ticking timer, got %q", lines[1].text)
+	}
+
+	if got := formatDuration(now.Add(-65*time.Minute), now); got != "1h05m" {
+		t.Fatalf("formatDuration(65m) = %q, want 1h05m", got)
+	}
+}

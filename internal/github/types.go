@@ -267,6 +267,7 @@ type WorkflowRun struct {
 	RunAttempt   int
 	HTMLURL      string
 	CreatedAt    time.Time
+	RunStartedAt time.Time
 	UpdatedAt    time.Time
 	Jobs         []WorkflowJob
 	JobsLoaded   bool
@@ -275,6 +276,19 @@ type WorkflowRun struct {
 // Key uniquely identifies a workflow run.
 func (w WorkflowRun) Key() string {
 	return w.Repo + ":run:" + strconv.FormatInt(w.ID, 10)
+}
+
+// StartedAt returns RunStartedAt when available, falling back to CreatedAt (matching gh run list).
+func (w WorkflowRun) StartedAt() time.Time {
+	if !w.RunStartedAt.IsZero() {
+		return w.RunStartedAt
+	}
+	return w.CreatedAt
+}
+
+// IsCompleted reports whether the workflow run has finished executing.
+func (w WorkflowRun) IsCompleted() bool {
+	return strings.EqualFold(strings.TrimSpace(w.Status), "completed")
 }
 
 // AggregateStatus converts run status/conclusion to CIStatus.

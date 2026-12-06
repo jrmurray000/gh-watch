@@ -552,10 +552,14 @@ func (m Model) renderActionDetailPane(run gh.WorkflowRun, w int) []renderedLine 
 	if run.Actor != "" {
 		metaParts = append(metaParts, "@"+run.Actor)
 	}
-	if run.AggregateStatus() == gh.CIPending {
-		metaParts = append(metaParts, formatDuration(run.CreatedAt, time.Time{}))
-	} else if !run.CreatedAt.IsZero() && !run.UpdatedAt.IsZero() {
-		metaParts = append(metaParts, formatDuration(run.CreatedAt, run.UpdatedAt))
+	if run.IsCompleted() {
+		if d := formatDuration(run.StartedAt(), run.UpdatedAt); d != "" {
+			metaParts = append(metaParts, d)
+		}
+	} else if run.AggregateStatus() == gh.CIPending {
+		if d := formatDuration(run.StartedAt(), time.Time{}); d != "" {
+			metaParts = append(metaParts, d)
+		}
 	}
 	for _, ml := range wrapText(strings.Join(metaParts, " • "), avail) {
 		lines = append(lines, renderedLine{text: " " + styleMuted.Render(ml)})
@@ -580,7 +584,12 @@ func (m Model) renderActionDetailPane(run gh.WorkflowRun, w int) []renderedLine 
 
 	for _, job := range run.Jobs {
 		g := m.ciGlyph(job.AggregateStatus())
-		dur := formatDuration(job.StartedAt, job.CompletedAt)
+		var dur string
+		if !job.CompletedAt.IsZero() {
+			dur = formatDuration(job.StartedAt, job.CompletedAt)
+		} else if job.AggregateStatus() == gh.CIPending {
+			dur = formatDuration(job.StartedAt, time.Time{})
+		}
 
 		stepSummary := ""
 		if len(job.Steps) > 0 {

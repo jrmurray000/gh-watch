@@ -189,7 +189,7 @@ func (m Model) renderActionsList(w int) []renderedLine {
 
 	const (
 		iconColW = 2
-		durColW  = 6
+		durColW  = 7
 	)
 	leftW := 1 + iconColW + 1
 	titleColW := max(6, w-leftW-durColW)
@@ -199,9 +199,11 @@ func (m Model) renderActionsList(w int) []renderedLine {
 		isSel := i == m.tabs[TabActions].selected
 
 		glyph := m.ciGlyph(run.AggregateStatus())
-		age := formatAge(run.UpdatedAt)
-		if run.AggregateStatus() == gh.CIPending {
-			age = formatDuration(run.CreatedAt, time.Time{})
+		var dur string
+		if run.IsCompleted() {
+			dur = formatDuration(run.StartedAt(), run.UpdatedAt)
+		} else if run.AggregateStatus() == gh.CIPending {
+			dur = formatDuration(run.StartedAt(), time.Time{})
 		}
 
 		label := run.Name
@@ -218,7 +220,7 @@ func (m Model) renderActionsList(w int) []renderedLine {
 			padStyledToWidth(glyph, iconColW) +
 			" " +
 			titleStyle.Render(title) +
-			padLeftStyled(styleMuted.Render(age)+" ", durColW)
+			padLeftStyled(styleMuted.Render(dur)+" ", durColW)
 		if isSel {
 			rowText = highlightRow(rowText, w)
 		}

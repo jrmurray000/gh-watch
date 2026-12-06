@@ -290,7 +290,7 @@ func (m Model) renderColumnHeader(w int) string {
 	const (
 		iconColW = 2
 		ageColW  = 5
-		durColW  = 6
+		durColW  = 7
 	)
 	ic := m.icons
 	iconCell := func(glyph string) string {
