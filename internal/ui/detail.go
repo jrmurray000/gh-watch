@@ -186,12 +186,12 @@ func (m Model) renderPRDetailPane(pr gh.PullRequest, w int) []renderedLine {
 	}
 
 	// Optional PR description
-	if bodyLines := wrapText(pr.Body, avail); len(bodyLines) > 0 {
+	if bodyLines := renderMarkdown(pr.Body, avail); len(bodyLines) > 0 {
 		lines = append(lines, renderedLine{text: ""})
 		lines = append(lines, renderedLine{text: " " + styleDetailSection.Render("Description")})
-		limit := min(len(bodyLines), 200)
+		limit := min(len(bodyLines), 250)
 		for _, bl := range bodyLines[:limit] {
-			lines = append(lines, renderedLine{text: " " + styleMuted.Render(bl)})
+			lines = append(lines, renderedLine{text: " " + bl})
 		}
 	}
 
@@ -499,16 +499,16 @@ func (m Model) renderIssueDetailPane(is gh.Issue, w int) []renderedLine {
 		lines = append(lines, renderedLine{text: " " + styleMuted.Render(truncate("Milestone: "+is.Milestone, avail))})
 	}
 
-	// Description (full wrapped issue body)
+	// Description (full rendered markdown issue body)
 	lines = append(lines, renderedLine{text: ""})
 	lines = append(lines, renderedLine{text: " " + styleDetailSection.Render("Description")})
-	bodyLines := wrapText(is.Body, avail)
+	bodyLines := renderMarkdown(is.Body, avail)
 	if len(bodyLines) == 0 {
 		lines = append(lines, renderedLine{text: " " + styleMuted.Render("(No description provided)")})
 	} else {
 		limit := min(len(bodyLines), 400)
 		for _, bl := range bodyLines[:limit] {
-			lines = append(lines, renderedLine{text: " " + styleText.Render(bl)})
+			lines = append(lines, renderedLine{text: " " + bl})
 		}
 	}
 
