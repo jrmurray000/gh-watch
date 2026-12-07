@@ -1,4 +1,4 @@
-# gh-watch
+# gh watch
 
 A lightweight, mouse-friendly terminal UI for watching live **GitHub Pull Requests, Issues, and Actions**. Designed primarily to work  inside a narrow pane of a terminal multiplexer (such as tmux or [`herdr`](https://herdr.dev)) alongside AI coding agents, but it runs fine in a standalone terminal window.
 
