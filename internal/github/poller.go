@@ -109,46 +109,90 @@ func (c *Client) FetchIssues(ctx context.Context, query string) ([]Issue, RateLi
 	return issues, c.RateLimit(), nil
 }
 
-// FetchActions fetches workflow runs across one or more target repos, merges them
-// by most recently updated, and loads jobs+steps for the selected run (or the first run).
+// FetchActions fetches recent and active (in_progress/queued) workflow runs across one or more
+// target repos, deduplicates them, sorts active runs first followed by most recently updated,
+// and loads jobs+steps for the selected run (or the first run).
 func (c *Client) FetchActions(ctx context.Context, repos []string, selectedKey string) ([]WorkflowRun, RateLimit, error) {
 	if len(repos) == 0 {
 		return nil, c.RateLimit(), nil
 	}
 
+	type fetchSpec struct {
+		status  string
+		perPage int
+	}
+	specs := []fetchSpec{
+		{status: "", perPage: 50},
+		{status: "in_progress", perPage: 30},
+		{status: "queued", perPage: 20},
+	}
+
 	var mu sync.Mutex
-	var allRuns []WorkflowRun
+	byKey := make(map[string]WorkflowRun)
 	var firstErr error
 	var wg sync.WaitGroup
 
 	for _, repo := range repos {
 		repo := repo
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			runs, _, err := c.ListWorkflowRuns(ctx, repo, 20)
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				if firstErr == nil {
-					firstErr = err
+		for _, sp := range specs {
+			sp := sp
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				runs, _, err := c.ListWorkflowRunsByStatus(ctx, repo, sp.status, sp.perPage)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					// Only surface errors from the primary recent-runs query (or if nothing else succeeds).
+					if firstErr == nil && sp.status == "" {
+						firstErr = err
+					}
+					return
 				}
-				return
-			}
-			allRuns = append(allRuns, runs...)
-		}()
+				for _, r := range runs {
+					k := r.Key()
+					if prev, ok := byKey[k]; !ok || r.UpdatedAt.After(prev.UpdatedAt) {
+						byKey[k] = r
+					}
+				}
+			}()
+		}
 	}
 	wg.Wait()
 
-	if len(allRuns) == 0 && firstErr != nil {
+	if len(byKey) == 0 && firstErr != nil {
 		return nil, c.RateLimit(), firstErr
 	}
 
+	allRuns := make([]WorkflowRun, 0, len(byKey))
+	activeCount := 0
+	for _, r := range byKey {
+		if r.AggregateStatus().IsActive() {
+			activeCount++
+		}
+		allRuns = append(allRuns, r)
+	}
+
 	sort.Slice(allRuns, func(i, j int) bool {
+		si := allRuns[i].AggregateStatus()
+		sj := allRuns[j].AggregateStatus()
+		ai := si.IsActive()
+		aj := sj.IsActive()
+		if ai != aj {
+			return ai
+		}
+		if ai && aj && si != sj {
+			// Show in_progress runs ahead of queued runs.
+			return si == CIPending
+		}
 		return allRuns[i].UpdatedAt.After(allRuns[j].UpdatedAt)
 	})
-	if len(allRuns) > 30 {
-		allRuns = allRuns[:30]
+	limit := 50
+	if activeCount > limit {
+		limit = activeCount
+	}
+	if len(allRuns) > limit {
+		allRuns = allRuns[:limit]
 	}
 
 	// Fetch jobs+steps for the selected run (defaulting to the first run) so the detail pane is immediately populated.
