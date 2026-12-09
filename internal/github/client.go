@@ -846,12 +846,6 @@ type workflowRunsResponse struct {
 
 // ListWorkflowRuns fetches recent GitHub Actions workflow runs for a repo (ETag-cached).
 func (c *Client) ListWorkflowRuns(ctx context.Context, repo string, perPage int) ([]WorkflowRun, bool, error) {
-	return c.ListWorkflowRunsByStatus(ctx, repo, "", perPage)
-}
-
-// ListWorkflowRunsByStatus fetches GitHub Actions workflow runs for a repo,
-// optionally filtered by status (e.g. "in_progress", "queued") (ETag-cached).
-func (c *Client) ListWorkflowRunsByStatus(ctx context.Context, repo, status string, perPage int) ([]WorkflowRun, bool, error) {
 	if !ValidRepo(repo) {
 		return nil, false, nil
 	}
@@ -859,9 +853,6 @@ func (c *Client) ListWorkflowRunsByStatus(ctx context.Context, repo, status stri
 		perPage = 50
 	}
 	path := fmt.Sprintf("/repos/%s/actions/runs?per_page=%d", repo, perPage)
-	if status != "" {
-		path += "&status=" + url.QueryEscape(status)
-	}
 	body, notMod, err := c.getJSON(ctx, path, false)
 	if err != nil {
 		return nil, false, err
