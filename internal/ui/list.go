@@ -261,10 +261,14 @@ func (m Model) ciGlyph(st gh.CIStatus) string {
 }
 
 func (m Model) prConflictGlyph(pr gh.PullRequest) string {
-	if pr.MergeableState == "dirty" {
+	switch pr.MergeableState {
+	case "dirty":
 		return styleRed.Render("✗")
+	case "behind":
+		return styleYellow.Render("!")
+	default:
+		return styleMuted.Render(iconMutedDot)
 	}
-	return styleMuted.Render(iconMutedDot)
 }
 
 func (m Model) prReviewGlyph(pr gh.PullRequest) string {

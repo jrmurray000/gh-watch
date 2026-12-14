@@ -793,3 +793,16 @@ func TestActionsListShowsStaticRunDurationForCompletedRuns(t *testing.T) {
 		t.Fatalf("formatDuration(65m) = %q, want 1h05m", got)
 	}
 }
+
+func TestPRConflictGlyphBehindAndDirty(t *testing.T) {
+	m := newTestModel()
+	if got := m.prConflictGlyph(gh.PullRequest{MergeableState: "dirty"}); got != styleRed.Render("✗") {
+		t.Errorf("dirty glyph = %q, want red ✗", got)
+	}
+	if got := m.prConflictGlyph(gh.PullRequest{MergeableState: "behind"}); got != styleYellow.Render("!") {
+		t.Errorf("behind glyph = %q, want yellow !", got)
+	}
+	if got := m.prConflictGlyph(gh.PullRequest{MergeableState: "clean"}); got != styleMuted.Render(iconMutedDot) {
+		t.Errorf("clean glyph = %q, want muted dot", got)
+	}
+}
