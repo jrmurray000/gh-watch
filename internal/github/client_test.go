@@ -258,3 +258,40 @@ func TestParseAPIErrorIncludesNestedValidationMessage(t *testing.T) {
 		t.Fatalf("expected nested validation error detail, got %q", apiErr.Message)
 	}
 }
+
+func TestFetchActionsSortsByCreatedAtDesc(t *testing.T) {
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			var payload string
+			if strings.HasSuffix(r.URL.Path, "/jobs") {
+				payload = `{"jobs":[]}`
+			} else {
+				// Run 1 was created earlier but updated later than Run 2; Run 3 ties CreatedAt with Run 2 and has higher ID.
+				payload = `{"workflow_runs":[
+					{"id":1,"name":"OlderSlow","status":"completed","conclusion":"success","created_at":"2026-12-15T10:00:00Z","updated_at":"2026-12-15T10:30:00Z"},
+					{"id":2,"name":"NewerFast","status":"completed","conclusion":"success","created_at":"2026-12-15T10:15:00Z","updated_at":"2026-12-15T10:16:00Z"},
+					{"id":3,"name":"NewerTie","status":"in_progress","created_at":"2026-12-15T10:15:00Z","updated_at":"2026-12-15T10:15:30Z"}
+				]}`
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(payload)),
+			}, nil
+		}),
+	}
+	c := NewClientWithConfig("https://api.github.test", "tok", httpClient)
+	runs, _, err := c.FetchActions(context.Background(), []string{"acme/app"}, "")
+	if err != nil {
+		t.Fatalf("FetchActions error: %v", err)
+	}
+	want := []int64{3, 2, 1}
+	if len(runs) != len(want) {
+		t.Fatalf("got %d runs, want %d", len(runs), len(want))
+	}
+	for i, w := range want {
+		if runs[i].ID != w {
+			t.Fatalf("runs[%d].ID = %d, want %d", i, runs[i].ID, w)
+		}
+	}
+}

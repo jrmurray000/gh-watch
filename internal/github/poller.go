@@ -110,7 +110,7 @@ func (c *Client) FetchIssues(ctx context.Context, query string) ([]Issue, RateLi
 }
 
 // FetchActions fetches workflow runs across one or more target repos, merges them
-// by most recently updated, and loads jobs+steps for the selected run (or the first run).
+// by most recently created (matching gh run list), and loads jobs+steps for the selected run (or the first run).
 func (c *Client) FetchActions(ctx context.Context, repos []string, selectedKey string) ([]WorkflowRun, RateLimit, error) {
 	if len(repos) == 0 {
 		return nil, c.RateLimit(), nil
@@ -145,7 +145,10 @@ func (c *Client) FetchActions(ctx context.Context, repos []string, selectedKey s
 	}
 
 	sort.Slice(allRuns, func(i, j int) bool {
-		return allRuns[i].UpdatedAt.After(allRuns[j].UpdatedAt)
+		if !allRuns[i].CreatedAt.Equal(allRuns[j].CreatedAt) {
+			return allRuns[i].CreatedAt.After(allRuns[j].CreatedAt)
+		}
+		return allRuns[i].ID > allRuns[j].ID
 	})
 	if len(allRuns) > 50 {
 		allRuns = allRuns[:50]
