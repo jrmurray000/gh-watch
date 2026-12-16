@@ -109,9 +109,10 @@ func (c *Client) FetchIssues(ctx context.Context, query string) ([]Issue, RateLi
 	return issues, c.RateLimit(), nil
 }
 
-// FetchActions fetches workflow runs across one or more target repos, merges them
-// by most recently created (matching gh run list), and loads jobs+steps for the selected run (or the first run).
-func (c *Client) FetchActions(ctx context.Context, repos []string, selectedKey string) ([]WorkflowRun, RateLimit, error) {
+// FetchActions fetches workflow runs across one or more target repos and merges them
+// by most recently created (matching gh run list). Jobs/steps are loaded asynchronously by the UI
+// so the run list updates after a single round-trip.
+func (c *Client) FetchActions(ctx context.Context, repos []string) ([]WorkflowRun, RateLimit, error) {
 	if len(repos) == 0 {
 		return nil, c.RateLimit(), nil
 	}
@@ -152,26 +153,6 @@ func (c *Client) FetchActions(ctx context.Context, repos []string, selectedKey s
 	})
 	if len(allRuns) > 50 {
 		allRuns = allRuns[:50]
-	}
-
-	// Fetch jobs+steps for the selected run (defaulting to the first run) so the detail pane is immediately populated.
-	targetIdx := -1
-	if selectedKey != "" {
-		for i := range allRuns {
-			if allRuns[i].Key() == selectedKey {
-				targetIdx = i
-				break
-			}
-		}
-	}
-	if targetIdx < 0 && len(allRuns) > 0 {
-		targetIdx = 0
-	}
-	if targetIdx >= 0 {
-		if jobs, err := c.ListWorkflowJobs(ctx, allRuns[targetIdx].Repo, allRuns[targetIdx].ID); err == nil {
-			allRuns[targetIdx].Jobs = jobs
-			allRuns[targetIdx].JobsLoaded = true
-		}
 	}
 
 	return allRuns, c.RateLimit(), nil

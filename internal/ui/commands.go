@@ -106,7 +106,6 @@ func (m Model) fetchIssuesCmd() tea.Cmd {
 func (m Model) fetchActionsCmd() tea.Cmd {
 	client := m.client
 	repos := m.actionsRepos()
-	selKey := m.selectedActionKey()
 	gen := m.tabs[TabActions].gen
 	return func() tea.Msg {
 		if len(repos) == 0 {
@@ -114,7 +113,7 @@ func (m Model) fetchActionsCmd() tea.Cmd {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		runs, rl, err := client.FetchActions(ctx, repos, selKey)
+		runs, rl, err := client.FetchActions(ctx, repos)
 		return actionsLoadedMsg{gen: gen, repos: repos, runs: runs, rateLimit: rl, err: err}
 	}
 }
@@ -169,7 +168,9 @@ func (m Model) scheduleNextPoll(t Tab) tea.Cmd {
 	case TabActions:
 		hasActive = gh.HasActiveWorkflowRuns(m.actions)
 	}
-	isBg := t != m.activeTab
+	// Actions uses ETag-cached REST endpoints (304 Not Modified costs 0 core quota),
+	// so keep polling it at the normal/fast interval even when in the background.
+	isBg := t != m.activeTab && t != TabActions
 	d := gh.ComputeInterval(m.cfg.Interval(), m.cfg.FastInterval(), hasActive, m.rateLimit, isBg)
 
 	// Exponential backoff on consecutive errors (capped at 5 minutes).

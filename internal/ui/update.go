@@ -127,7 +127,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clearTabError(TabActions)
 			m.restoreSelection(TabActions, prevKey)
 		}
-		return m, m.batchWithSpinner(m.scheduleNextPoll(TabActions))
+		var cmds []tea.Cmd
+		if next := m.scheduleNextPoll(TabActions); next != nil {
+			cmds = append(cmds, next)
+		}
+		if idx := m.tabs[TabActions].selected; idx >= 0 && idx < len(m.actions) {
+			cmds = append(cmds, m.fetchRunJobsCmd(m.actions[idx]))
+		}
+		return m, m.batchWithSpinner(tea.Batch(cmds...))
 
 	case runJobsLoadedMsg:
 		if msg.err == nil {
@@ -529,7 +536,7 @@ func (m Model) selectItem(idx int) (Model, tea.Cmd) {
 		m.statusNotice = ""
 	}
 	m.tabs[m.activeTab].selectedKey = m.keyAt(m.activeTab, idx)
-	if m.activeTab == TabActions && idx < len(m.actions) && !m.actions[idx].JobsLoaded {
+	if m.activeTab == TabActions && idx < len(m.actions) && (!m.actions[idx].JobsLoaded || m.actions[idx].AggregateStatus().IsActive()) {
 		return m, m.fetchRunJobsCmd(m.actions[idx])
 	}
 	if m.activeTab == TabPRs && idx < len(m.prs) {

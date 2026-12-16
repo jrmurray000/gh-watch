@@ -384,11 +384,3 @@ func (m Model) selectedURL() string {
 	}
 	return ""
 }
-
-func (m Model) selectedActionKey() string {
-	idx := m.tabs[TabActions].selected
-	if idx >= 0 && idx < len(m.actions) {
-		return m.actions[idx].Key()
-	}
-	return ""
-}

@@ -806,3 +806,21 @@ func TestPRConflictGlyphBehindAndDirty(t *testing.T) {
 		t.Errorf("clean glyph = %q, want muted dot", got)
 	}
 }
+
+func TestFooterShowsSyncingWhileLoading(t *testing.T) {
+	m := newTestModel()
+	m.activeTab = TabActions
+	m.tabs[TabActions].lastSync = time.Now().Add(-42 * time.Second)
+	m.tabs[TabActions].loading = true
+
+	line, _ := m.renderFooter(60)
+	if !strings.Contains(line, "syncing") {
+		t.Fatalf("expected footer to show syncing while loading, got %q", line)
+	}
+
+	m.tabs[TabActions].loading = false
+	line, _ = m.renderFooter(60)
+	if !strings.Contains(line, "ago") {
+		t.Fatalf("expected footer to show lastSync age when idle, got %q", line)
+	}
+}

@@ -347,9 +347,17 @@ func (m Model) renderFooter(w int) (string, []hitRegion) {
 		return notice, []hitRegion{{x0: 0, x1: w, action: uiActionMsg{kind: actionRefresh}}}
 	}
 
-	syncStr := "↻ syncing"
-	if !st.lastSync.IsZero() {
-		syncStr = "↻ " + formatAge(st.lastSync) + " ago"
+	var left string
+	var syncPlain string
+	if st.loading {
+		syncPlain = "syncing"
+		left = " " + throbberGlyph(m.spinnerFrame) + styleMuted.Render(" syncing")
+	} else {
+		syncPlain = "↻ syncing"
+		if !st.lastSync.IsZero() {
+			syncPlain = "↻ " + formatAge(st.lastSync) + " ago"
+		}
+		left = styleMuted.Render(" " + syncPlain)
 	}
 
 	quota := fmt.Sprintf("API %d", m.rateLimit.CoreRemaining)
@@ -358,7 +366,6 @@ func (m Model) renderFooter(w int) (string, []hitRegion) {
 		quotaStyle = styleYellow
 	}
 
-	left := styleMuted.Render(" " + syncStr)
 	right := quotaStyle.Render(quota + " ")
 	lw := lipgloss.Width(left)
 	rw := lipgloss.Width(right)
@@ -367,7 +374,7 @@ func (m Model) renderFooter(w int) (string, []hitRegion) {
 	if lw+rw+1 <= w {
 		line = left + strings.Repeat(" ", w-lw-rw) + right
 	} else {
-		line = truncate(syncStr, w)
+		line = truncate(syncPlain, w)
 	}
 
 	return line, []hitRegion{{
